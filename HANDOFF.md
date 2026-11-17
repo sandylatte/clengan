@@ -1,7 +1,7 @@
 # Handoff
 
-Written 4 November 2026, updated 17 November (v148). v148 is committed locally, NOT pushed;
-everything older is on `master` (`clengan-v147` live). Check the live `sw.js` and the App version tile
+Written 4 November 2026, updated 17 November (v149). v148 is pushed; v149 and the db tests are
+committed locally, NOT pushed. Check the live `sw.js` and the App version tile
 on a phone before telling anyone a change is on their device.
 
 Read [README.md](README.md) for how to run it, [DESIGN.md](DESIGN.md) for the
@@ -13,7 +13,7 @@ which is the largest thing in the repo and the least finished.
 
 1. **See v142–v147 on a real phone, in both tones.** Checked only in the
    pane at 390×844. On the phone: open the App version tile and confirm
-   `clengan-v148` once pushed; swipe a row in Rose and read "Delete" easily; Year and All
+   `clengan-v149` once pushed; swipe a row in Rose and read "Delete" easily; Year and All
    are easy to tap; every screen's content sits 16px in from each edge with the
    title bar still edge to edge; with no backup yet, Add shows the one-line reminder; the
    Settings rail reads Money / Budget / Privacy / Data / About at 13px with
@@ -26,7 +26,8 @@ which is the largest thing in the repo and the least finished.
 3. **The older real-device list** under "What is not done" (v127 background
    reconnect, Argon2id unlock time, v129–v136 on the iPhone) still stands.
 
-4. **Architecture review, 2026-11-16**: (a) DONE in v148 (see below). Was: one
+4. **Architecture review, 2026-11-16**: all three done 2026-11-17 — (a) v148,
+   (b) v149, (c) db tests (see below). Original notes: (a) one
    pure dashboard model in place of `refresh()` + each card's own derivation —
    `periodBuckets` runs twice per refresh (`renderBudget`, `renderFunds`) and
    they agree only by copying; fold in the `Number.isInteger(t.amount)` split
@@ -34,11 +35,23 @@ which is the largest thing in the repo and the least finished.
    repair and the export list (month-plan shape check runs only in `refresh()`);
    (c) a ledger interface with an in-memory adapter so migrations and
    `updateTransaction` get tests. The owner picked recurring first (v146–v147);
-   (b) is the recommended next.
+   
 
 Sync and the Play Store stay on hold by the owner's word.
 
 ## Where the project actually is
+
+**v149 + db tests (17 November) are candidates (b) and (c).** `prefs.js`
+holds every settings-store key in one table: fallback, read-side shape repair
+(never written back), and `device: true` for the backup-reminder pair.
+app.js reads through `setting(key)`; export uses `EXPORT_KEYS` (raw values,
+same four keys as before); sync uses `DEVICE_KEYS`. (c) became tests rather
+than an adapter, on the owner's choice: `test/db.test.js` runs the real
+`db.js` on `fake-indexeddb` (dev-only, `npm install` once). **It found two
+upgrade gaps**, pinned in that test: from a pre-v5 database, v6 re-puts
+categories from a read taken before v5 set `kind`, and v8 rebuilds accounts
+from a read taken before v6 stamped positions. Rows and money survive; only
+devices below v5 hit it and none are live. Fix only if an old device turns up.
 
 **v148 (17 November) is architecture candidate (a).** `dashboard.js` exports
 `dashboardModel(txns, opts)` (every Summary figure in cents, pure),
