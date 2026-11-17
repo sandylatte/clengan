@@ -22,16 +22,15 @@ import {
 import {
   createIdentity, authVerifierFor, unlock, unlockWithRecoveryCode,
 } from './vault.js';
-import { LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY } from './backup.js';
+import { DEVICE_KEYS } from './prefs.js';
 
 const utf8 = new TextEncoder();
 
 // Settings that describe this device rather than the ledger. When this phone
 // last exported a backup says nothing about the other one: synced, an export
 // on one phone would silence the reminder on both. They neither leave nor
-// arrive. A new device-only setting belongs here, or it syncs.
-const DEVICE_SETTINGS = new Set([LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY]);
-const deviceOnly = (store, key) => store === 'settings' && DEVICE_SETTINGS.has(key);
+// arrive. Marked `device: true` in prefs.js.
+const deviceOnly = (store, key) => store === 'settings' && DEVICE_KEYS.has(key);
 
 // -- pure core ---------------------------------------------------------------
 // Everything below this line to the transport section is deterministic and
@@ -330,7 +329,7 @@ export async function runSync({ io, transport, dek, keyPaths, now = Date.now() }
     // resetting the cursor to 0 and re-pulling, which is cheap and exact.
     if (!(item.store in keyPaths)) { skipped += 1; continue; }
     const value = await decryptRecord(dek, item.id, item.blob);
-    // Only a client from before DEVICE_SETTINGS would have sent one.
+    // Only a client from before device-only settings would have sent one.
     const key = value[keyPaths[item.store]];
     if (deviceOnly(item.store, key)) { skipped += 1; continue; }
     const hash = await hashRecord(value);

@@ -7,6 +7,13 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v149',
+    date: '2026-11-17',
+    notes: [
+      'Behind the scenes: settings are read in one place, so a damaged month budget from an old backup can no longer upset the budget editor. Nothing on screen changes.',
+    ],
+  },
+  {
     version: 'clengan-v148',
     date: '2026-11-17',
     notes: [

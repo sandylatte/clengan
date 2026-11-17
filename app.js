@@ -19,6 +19,9 @@ import { exportXlsx, importXlsx, importPlanner } from './xlsx-io.js';
 import { attachCalendar, toISO, fromISO, formatDate } from './calendar.js';
 import { RELEASES } from './changelog.js';
 import { dashboardModel, splitValid } from './dashboard.js';
+import { SETTINGS, readSetting, EXPORT_KEYS } from './prefs.js';
+
+const setting = (key) => readSetting(db.getSetting, key);
 import { attachMonthPicker, enhanceAllSelects } from './picker.js';
 import { initSettings } from './settings.js';
 import {
@@ -961,7 +964,7 @@ async function editMonthPlan(month) {
   if (result === undefined) return;
   // Read fresh rather than from state: the stored map is the source of
   // truth, and writing back a copy from before an import would undo it.
-  const plans = { ...(await db.getSetting(MONTH_PLANS_KEY, {})) };
+  const plans = { ...(await setting(MONTH_PLANS_KEY)) };
   if (result === null) delete plans[month];
   else plans[month] = validateMonthPlan(result);
   await db.putSetting(MONTH_PLANS_KEY, plans);
@@ -998,7 +1001,7 @@ async function editLimits(month) {
   if (entered === undefined) return;
   // Read fresh, as editMonthPlan does: writing back a copy from before an
   // import would undo it.
-  let limits = await db.getSetting(CATEGORY_LIMITS_KEY, {});
+  let limits = await setting(CATEGORY_LIMITS_KEY);
   for (const { name, cents } of entered) {
     if (cents !== limitFor(limits, name, month)) limits = setLimit(limits, name, month, cents);
   }
@@ -1667,13 +1670,10 @@ paintPrivacy();
 async function refresh() {
   const [txns, accounts, categories, funds, split, defaultAccount] = await Promise.all([
     db.allTransactions(), db.allAccounts(), db.allCategories(), db.allFunds(),
-    db.getSetting('split', DEFAULT_SPLIT), db.getSetting('default-account', ''),
+    setting('split'), setting('default-account'),
   ]);
-  // Absent on every device that predates per-month budgets, and that is the
-  // whole migration: no plans means every month uses the split, as before.
-  state.plans = await db.getSetting(MONTH_PLANS_KEY, {});
-  if (!state.plans || typeof state.plans !== 'object') state.plans = {};
-  state.limits = await db.getSetting(CATEGORY_LIMITS_KEY, {});
+  state.plans = await setting(MONTH_PLANS_KEY);
+  state.limits = await setting(CATEGORY_LIMITS_KEY);
   renderPlans();
   state.defaultAccount = defaultAccount;
   state.categories = categories;
@@ -1738,7 +1738,7 @@ const ioStatus = document.getElementById('io-status');
 // Add screen and Settings cannot disagree about when the last backup was.
 async function renderBackupState(txns) {
   const [lastBackup, snoozedUntil] = await Promise.all([
-    db.getSetting(LAST_BACKUP_KEY, null), db.getSetting(BACKUP_SNOOZE_KEY, null),
+    setting(LAST_BACKUP_KEY), setting(BACKUP_SNOOZE_KEY),
   ]);
   const oldestDate = txns.reduce((min, t) => (!min || t.date < min ? t.date : min), null);
   const { due, age } = backupReminder({
@@ -1784,20 +1784,12 @@ requestPersistence().then((granted) => {
 
 document.getElementById('export-button').addEventListener('click', async () => {
   try {
-    const [txns, accounts, categories, funds, recurring, split, defaultAccount] = await Promise.all([
-      db.allTransactions(), db.allAccounts(), db.allCategories(), db.allFunds(),
-      db.allRecurring(), db.getSetting('split', DEFAULT_SPLIT),
-      db.getSetting('default-account', ''),
+    const [txns, accounts, categories, funds, recurring] = await Promise.all([
+      db.allTransactions(), db.allAccounts(), db.allCategories(), db.allFunds(), db.allRecurring(),
     ]);
-    // Named one by one rather than dumped from the settings store, so a key
-    // that exists only as a device preference cannot ride along into a file
-    // the user shares or restores onto another phone.
-    const settings = [
-      { key: 'split', value: split },
-      { key: 'default-account', value: defaultAccount },
-      { key: MONTH_PLANS_KEY, value: await db.getSetting(MONTH_PLANS_KEY, {}) },
-      { key: CATEGORY_LIMITS_KEY, value: await db.getSetting(CATEGORY_LIMITS_KEY, {}) },
-    ];
+    // Raw, not repaired: a backup keeps exactly what is stored. EXPORT_KEYS
+    // (prefs.js) leaves device-only settings out.
+    const settings = await Promise.all(EXPORT_KEYS.map(async (key) => ({ key, value: await db.getSetting(key, SETTINGS[key].fallback) })));
     exportXlsx(txns, accounts, { categories, funds, settings, recurring });
     // Only after the file was written: a failed export must not reset the
     // clock and silence the reminder for another month.
