@@ -12,3 +12,6 @@ server/*.db
 server/*.db-wal
 server/*.db-shm
 __pycache__/
+
+# Test-only tools (fake-indexeddb). Never shipped: the app loads no npm code.
+node_modules/

@@ -24,7 +24,10 @@ Two suites, covering different layers:
 node --test
 ```
 
-Runs the pure-logic tests (money math, rollups, Excel round-trip). Note:
+Runs the pure-logic tests (money math, rollups, Excel round-trip) and
+`test/db.test.js`, which runs the real `db.js` (upgrades, transfer edits)
+against an in-memory database. Run `npm install` once first: it fetches
+`fake-indexeddb`, a test-only tool the app itself never loads. Note:
 `node --test test/` does **not** work on this Node build — run bare
 `node --test` from the repo root instead.
 
