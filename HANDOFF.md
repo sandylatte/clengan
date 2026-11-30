@@ -1,7 +1,7 @@
 # Handoff
 
-Written 4 November 2026, updated 17 November (v149). v148 is pushed; v149 and the db tests are
-committed locally, NOT pushed. Check the live `sw.js` and the App version tile
+Written 4 November 2026, updated 30 November (v150). v148 is pushed; v149,
+the db tests and v150 are committed locally, NOT pushed. Check the live `sw.js` and the App version tile
 on a phone before telling anyone a change is on their device.
 
 Read [README.md](README.md) for how to run it, [DESIGN.md](DESIGN.md) for the
@@ -13,7 +13,7 @@ which is the largest thing in the repo and the least finished.
 
 1. **See v142–v147 on a real phone, in both tones.** Checked only in the
    pane at 390×844. On the phone: open the App version tile and confirm
-   `clengan-v149` once pushed; swipe a row in Rose and read "Delete" easily; Year and All
+   `clengan-v150` once pushed; swipe a row in Rose and read "Delete" easily; Year and All
    are easy to tap; every screen's content sits 16px in from each edge with the
    title bar still edge to edge; with no backup yet, Add shows the one-line reminder; the
    Settings rail reads Money / Budget / Privacy / Data / About at 13px with
@@ -35,11 +35,40 @@ which is the largest thing in the repo and the least finished.
    repair and the export list (month-plan shape check runs only in `refresh()`);
    (c) a ledger interface with an in-memory adapter so migrations and
    `updateTransaction` get tests. The owner picked recurring first (v146–v147);
-   
+
+5. **Architecture review, 2026-11-30**: the owner approved three, in this
+   order. (a) **done, v150**: imports file in one transaction. (b) **next**:
+   one `draftToRow` rule for the Add form (app.js ~328), the edit dialog
+   (editor.js ~136) and the recurring form (app.js ~2062); they each sign the
+   amount and pick a bucket their own way with different messages. **It also
+   fixes a real bug**: a new rule's `last_run` uses `toISOString()` (UTC,
+   app.js ~2100), so one saved before 7am Jakarta on the 1st is stamped last
+   month and is due at once. (c) a pure `listModel` beside `dashboardModel`
+   for the List view's filter, transfer folding, empty states and label
+   (`renderList` ~597; the label repeats `netLabel`, `MONTH_ABBR` is defined
+   twice). Seen but not picked: privacy eyes + PIN as one module; one data
+   read per `refresh()`.
 
 Sync and the Play Store stay on hold by the owner's word.
 
 ## Where the project actually is
+
+**v150 (30 November) is 2026-11-30 candidate (a), commit 4d30904.**
+`db.fileBatch({ accounts, categories, funds, settings, recurring, rows })`
+writes all six stores in ONE transaction; the xlsx import, the planner
+import and Load sample data each make one call, so a bad row leaves no
+accounts or categories behind and "Nothing changed" is true. Accounts match
+in any casing; `replaceBalance: true` (backup restore only) replaces an
+opening balance, otherwise an existing account keeps its own. A row naming
+an unknown account creates it at zero; a blank name aborts the lot. A
+backup naming "Bank" onto a device with "bank" now updates that one account
+instead of making a second. `db.deleteAccount` now refuses while rows are
+filed under the account (count and delete in one transaction; the error
+carries `count`), so Remove sample data can no longer skip the check
+Settings did alone. Four tests in `test/db.test.js`; 383 pass. Pane check:
+sample remove (236 rows, 4 accounts), sample load onto a lowercase "cash"
+(rows filed there, its balance kept), delete refused with rows. **Not
+seen: the xlsx and planner imports with a real file.**
 
 **v149 + db tests (17 November) are candidates (b) and (c).** `prefs.js`
 holds every settings-store key in one table: fallback, read-side shape repair
