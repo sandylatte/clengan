@@ -138,3 +138,75 @@ test('deleting one half of a transfer removes both, and undo puts both back', as
   await db.restoreTransactions(removed);
   assert.equal((await db.allTransactions()).length, 2);
 });
+
+test('fileBatch files accounts, categories, settings, rules and rows together', async () => {
+  const db = await freshDb();
+  await db.putAccount('Bank', 50);
+  await db.fileBatch({
+    accounts: [{ name: 'Cash', opening_balance: 10 }],
+    categories: [{ name: 'Snacks', kind: 'expense', colour: '#ff0000' }],
+    funds: [{ name: 'Holiday', percent: 40 }],
+    settings: [{ key: 'default-account', value: 'Cash' }],
+    recurring: [{ id: 'r1', name: 'Rent', account: 'Cash', amount: -5, day: 1, last_run: '2026-11', active: true }],
+    rows: [
+      { id: 'a', date: '2026-11-01', account: 'bank', amount: -300, category: 'Snacks', bucket: 'flexible' },
+      { id: 'b', date: '2026-11-02', account: 'Wallet', amount: 900, category: 'Salary', bucket: null },
+    ],
+  });
+
+  const accounts = await db.allAccounts();
+  assert.deepEqual(accounts.map((a) => a.name).sort(), ['Bank', 'Cash', 'Wallet']);
+  assert.equal(accounts.find((a) => a.name === 'Bank').opening_balance, 50);
+  assert.equal(accounts.find((a) => a.name === 'Wallet').opening_balance, 0);
+  const rows = new Map((await db.allTransactions()).map((t) => [t.id, t]));
+  // "bank" files against the one existing "Bank", not a second account.
+  assert.equal(rows.get('a').account, 'Bank');
+  assert.equal(rows.get('b').account, 'Wallet');
+  assert.equal((await db.allCategories()).find((c) => c.name === 'Snacks').colour, '#ff0000');
+  assert.deepEqual(await db.allFunds().then((f) => f.find((x) => x.name === 'Holiday')), { name: 'Holiday', percent: 40 });
+  assert.equal(await db.getSetting('default-account'), 'Cash');
+  assert.equal((await db.allRecurring()).length, 1);
+});
+
+test('fileBatch writes nothing when one row fails', async () => {
+  const db = await freshDb();
+  const before = {
+    accounts: (await db.allAccounts()).length,
+    categories: (await db.allCategories()).length,
+  };
+  await assert.rejects(db.fileBatch({
+    accounts: [{ name: 'Cash', opening_balance: 10 }],
+    categories: [{ name: 'Snacks' }],
+    rows: [
+      { id: 'a', date: '2026-11-01', account: 'Cash', amount: -300 },
+      { id: 'b', date: '2026-11-02', account: '', amount: 5 },
+    ],
+  }), /no account name/);
+  assert.equal((await db.allAccounts()).length, before.accounts);
+  assert.equal((await db.allCategories()).length, before.categories);
+  assert.equal((await db.allTransactions()).length, 0);
+});
+
+test('fileBatch replaces an opening balance only when asked, and re-importing is idempotent', async () => {
+  const db = await freshDb();
+  await db.putAccount('Bank', 50);
+  const batch = { accounts: [{ name: 'BANK', opening_balance: 70 }], rows: [{ id: 'a', date: '2026-11-01', account: 'Bank', amount: -1 }] };
+  await db.fileBatch(batch);
+  assert.equal((await db.allAccounts())[0].opening_balance, 50);
+  await db.fileBatch({ ...batch, accounts: [{ name: 'BANK', opening_balance: 70, replaceBalance: true }] });
+  const accounts = await db.allAccounts();
+  assert.equal(accounts.length, 1);
+  assert.equal(accounts[0].name, 'Bank');
+  assert.equal(accounts[0].opening_balance, 70);
+  assert.equal((await db.allTransactions()).length, 1);
+});
+
+test('an account with rows cannot be deleted; an empty one can', async () => {
+  const db = await freshDb();
+  await db.fileBatch({ rows: [{ id: 'a', date: '2026-11-01', account: 'Cash', amount: -1 }] });
+  await db.putAccount('Spare', 0);
+  await assert.rejects(db.deleteAccount('cash'), (error) => error.count === 1);
+  assert.ok(await db.findAccount('Cash'));
+  await db.deleteAccount('Spare');
+  assert.equal(await db.findAccount('Spare'), null);
+});

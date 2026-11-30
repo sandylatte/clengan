@@ -725,13 +725,115 @@ export function deleteTransactions(ids) {
 
 // Accounts are stored under their id since v8, so a delete has to go through
 // the name to find it. Deleting by name directly matched nothing and failed
-// silently. The caller checks the account is empty first.
-export async function deleteAccount(name) {
-  const account = await findAccount(name);
-  if (!account) return;
-  await run('accounts', 'readwrite', (store) => {
-    store.delete(account.id);
-    return { value: undefined };
+// silently.
+//
+// Refuses while any row is still filed under the account: a row whose account
+// is gone is money that drops out of every per-account total. The count and
+// the delete share one transaction, so no row can slip in between them.
+// The error carries `count` so the Settings screen can say how many.
+export function deleteAccount(name) {
+  return begin(['accounts', 'transactions'], 'readwrite', (transaction, resolve, reject) => {
+    let failure = null;
+    const all = transaction.objectStore('accounts').getAll();
+    all.onsuccess = () => {
+      const account = matchAccountName(all.result, name);
+      if (!account) return;
+      const count = transaction.objectStore('transactions').index('account_id').count(account.id);
+      count.onsuccess = () => {
+        if (count.result > 0) {
+          failure = Object.assign(
+            new Error(`${account.name} still has ${count.result} transaction${count.result === 1 ? '' : 's'} filed under it`),
+            { count: count.result },
+          );
+          transaction.abort();
+          return;
+        }
+        transaction.objectStore('accounts').delete(account.id);
+      };
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(failure || transaction.error);
+    transaction.onabort = () => reject(failure || transaction.error);
+  });
+}
+
+const BATCH_STORES = ['accounts', 'categories', 'funds', 'settings', 'recurring', 'transactions'];
+
+// Files a whole import (backup, planner or sample) in ONE transaction: every
+// account, category, fund, setting, rule and row lands, or none of it does.
+//
+// accounts:   [{ name, opening_balance, replaceBalance }]. Matched in any
+//             casing; an existing one keeps its own spelling and balance
+//             unless replaceBalance, which a backup restore sets.
+// categories: [{ name, ...changes }], merged like putCategory.
+// rows:       each row's `account` is resolved the same way; one not named
+//             anywhere is created with a zero balance. A blank name aborts.
+export function fileBatch({ accounts = [], categories = [], funds = [], settings = [], recurring = [], rows = [] }) {
+  return begin(BATCH_STORES, 'readwrite', (transaction, resolve, reject) => {
+    let failure = null;
+    const fail = (error) => { failure = error; transaction.abort(); };
+    const accountStore = transaction.objectStore('accounts');
+    const categoryStore = transaction.objectStore('categories');
+
+    const accountReq = accountStore.getAll();
+    accountReq.onsuccess = () => {
+      const categoryReq = categoryStore.getAll();
+      categoryReq.onsuccess = () => {
+        try {
+          const known = accountReq.result;
+          const ensure = (name, openingBalance, replaceBalance) => {
+            if (String(name ?? '').trim() === '') throw new Error('a row has no account name');
+            const found = matchAccountName(known, name);
+            if (found) {
+              if (replaceBalance && found.opening_balance !== openingBalance) {
+                found.opening_balance = openingBalance;
+                accountStore.put(found);
+              }
+              return found;
+            }
+            const created = { id: crypto.randomUUID(), name, opening_balance: openingBalance, position: nextPosition(known) };
+            known.push(created);
+            accountStore.put(created);
+            return created;
+          };
+          for (const a of accounts) ensure(a.name, a.opening_balance ?? 0, a.replaceBalance);
+
+          const cats = categoryReq.result;
+          for (const { name, ...changes } of categories) {
+            const current = cats.find((c) => c.name === name);
+            if (current) {
+              Object.assign(current, changes, { name });
+              categoryStore.put(current);
+            } else {
+              const created = { kind: 'expense', colour: null, ...changes, name, position: nextPosition(cats) };
+              cats.push(created);
+              categoryStore.put(created);
+            }
+          }
+
+          const fundStore = transaction.objectStore('funds');
+          for (const f of funds) fundStore.put({ name: f.name, percent: f.percent });
+          const settingStore = transaction.objectStore('settings');
+          for (const s of settings) settingStore.put({ key: s.key, value: s.value });
+          const ruleStore = transaction.objectStore('recurring');
+          for (const rule of recurring) ruleStore.put(rule);
+
+          const txnStore = transaction.objectStore('transactions');
+          for (const row of rows) {
+            if (row.account === undefined) { txnStore.put(row); continue; }
+            const { account, ...rest } = row;
+            txnStore.put({ ...rest, account_id: ensure(account, 0, false).id });
+          }
+        } catch (error) {
+          // A put that throws (a bad key, a blank account) would otherwise let
+          // the earlier puts commit.
+          fail(error);
+        }
+      };
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(failure || transaction.error);
+    transaction.onabort = () => reject(failure || transaction.error);
   });
 }
 

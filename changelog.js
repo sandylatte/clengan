@@ -7,6 +7,14 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v150',
+    date: '2026-11-30',
+    notes: [
+      'Importing a backup, a planner workbook or the sample data now saves in one go: if anything in the file is wrong, nothing is added, not even its accounts or categories.',
+      'An account that still has transactions can no longer be removed by any route, including Remove sample data.',
+    ],
+  },
+  {
     version: 'clengan-v149',
     date: '2026-11-17',
     notes: [

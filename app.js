@@ -1816,56 +1816,28 @@ document.getElementById('import-input').addEventListener('change', async (event)
   if (!file) return;
   try {
     const { rows, accounts, sheetName, categories, funds, settings, recurring } = await importXlsx(file);
-    // Write accounts named in the file BEFORE writing transactions, with
-    // their real opening balances. Account creation is additive and carries
-    // no money by itself, so if it fails nothing about the ledger has
-    // changed yet — the transaction write below is the only step that
-    // commits money data, so it goes last.
-    // ponytail: N separate writes, not one IndexedDB transaction — a mid-loop
-    // crash could leave some accounts written. Transactions are always written
-    // last and separately, which is what keeps the "no transactions were
-    // changed" message above truthful.
+    // One transaction (db.fileBatch): everything in the file lands, or nothing
+    // does. A backup names its own accounts with their real opening balances,
+    // so those replace what is here; a row naming an account in another
+    // casing ("bank" for "Bank") is filed against the one account.
     //
-    // A backup names its own accounts, so those are written as given. The
-    // zero-fill below goes through ensureAccount so a row referring to "bank"
-    // when "Bank" exists is filed against the one account rather than minting
-    // a second, and the row is rewritten to the surviving spelling.
-    for (const account of accounts) {
-      await db.putAccount(account.name, account.opening_balance);
-    }
-    for (const row of rows) {
-      row.account = await db.ensureAccount(row.account, 0);
-    }
-
-    // Everything that is not money, restored before the ledger and only where
-    // the file actually carried a sheet for it. A null means the file is older
-    // than that sheet and has nothing to say, so what is on the device stands.
-    // These are all additive puts: restoring onto a populated device adopts
-    // what the file names and leaves the rest, rather than quietly deleting
-    // categories or funds the backup predates.
+    // Everything that is not money is restored only where the file carried a
+    // sheet for it. A null means the file is older than that sheet, so what
+    // is on the device stands. All additive: restoring onto a populated device
+    // adopts what the file names and leaves the rest.
     const restored = [];
-    if (categories) {
-      for (const category of categories) {
-        const { name, ...changes } = category;
-        if (changes.position === undefined) delete changes.position;
-        await db.putCategory(name, changes);
-      }
-      restored.push(countOf(categories.length, 'category', 'categories'));
-    }
-    if (funds) {
-      for (const fund of funds) await db.putFund(fund.name, fund.percent);
-      restored.push(countOf(funds.length, 'fund'));
-    }
-    if (settings) {
-      for (const setting of settings) await db.putSetting(setting.key, setting.value);
-      restored.push(countOf(settings.length, 'setting'));
-    }
-    if (recurring) {
-      for (const rule of recurring) await db.putRecurring(rule);
-      restored.push(countOf(recurring.length, 'rule'));
-    }
-
-    await db.putTransactions(rows);
+    if (categories) restored.push(countOf(categories.length, 'category', 'categories'));
+    if (funds) restored.push(countOf(funds.length, 'fund'));
+    if (settings) restored.push(countOf(settings.length, 'setting'));
+    if (recurring) restored.push(countOf(recurring.length, 'rule'));
+    await db.fileBatch({
+      accounts: accounts.map((a) => ({ ...a, replaceBalance: true })),
+      categories: (categories ?? []).map(({ position, ...rest }) => (position === undefined ? rest : { ...rest, position })),
+      funds: funds ?? [],
+      settings: settings ?? [],
+      recurring: recurring ?? [],
+      rows,
+    });
     ioStatus.className = 'is-ok';
     // 0 rows is valid (an empty database backs up to an empty sheet), but
     // naming the sheet makes it obvious if the user actually picked the
@@ -1877,10 +1849,10 @@ document.getElementById('import-input').addEventListener('change', async (event)
     await refresh();
   } catch (error) {
     ioStatus.className = 'budget-note__warning';
-    ioStatus.textContent = 'The import was stopped. No transactions changed.';
+    ioStatus.textContent = 'The import was stopped. Nothing changed.';
     await alertDialog({
       title: 'Import stopped',
-      body: `No transactions were changed, so the file can be corrected and imported again.\n\nThe reason given was: ${error.message}`,
+      body: `Nothing was changed, so the file can be corrected and imported again.\n\nThe reason given was: ${error.message}`,
     });
   }
   event.target.value = '';
@@ -1917,17 +1889,15 @@ document.getElementById('planner-input').addEventListener('change', async (event
       return;
     }
 
-    // Files rows against an existing account when one matches by name in any
-    // casing, rather than creating a near-duplicate of it.
-    const target = await db.ensureAccount(account, 0);
-    for (const row of rows) row.account = target;
-    // The planner's own filing is the whole point of reading it, so its
-    // buckets are written before the rows that depend on them.
-    // Every category named in a planner ledger is a spending category. Which
-    // of the two ledgers it sat in is carried on the ROWS, not here, so the
-    // planner's habit of listing one category under both survives intact.
-    for (const [name] of categories) await db.putCategory(name, { kind: 'expense' });
-    await db.putTransactions(rows);
+    // One transaction: the rows go under the account named (an existing one
+    // in any casing, rather than a near-duplicate), and every category the
+    // planner names is a spending category. Which of its two ledgers a row
+    // sat in is carried on the ROW, so a category listed under both survives.
+    await db.fileBatch({
+      accounts: [{ name: account, opening_balance: 0 }],
+      categories: [...categories.keys()].map((name) => ({ name, kind: 'expense' })),
+      rows: rows.map((row) => ({ ...row, account })),
+    });
 
     plannerStatus.className = 'is-ok';
     plannerStatus.textContent = problems.length
@@ -2458,19 +2428,18 @@ function showAccountStatus(message, tone = 'warning') {
 }
 
 // Deleting an account is the only escape hatch for the case-typo trap
-// (typing "bank" then "Bank" permanently splits one real account in two —
-// see Task 10 final review): it must never orphan a transaction, so it
-// refuses whenever any transaction still references the account by name.
-// ponytail: check-then-delete — a transaction added between the check and
-// the delete below would not be caught; acceptable in a single-user local app.
+// (typing "bank" then "Bank" permanently splits one real account in two).
+// db.deleteAccount refuses while any transaction is still filed under it,
+// and its error carries the count.
 async function deleteAccount(name) {
-  const txns = await db.allTransactions();
-  const count = txns.filter((t) => t.account === name).length;
-  if (count > 0) {
+  try {
+    await db.deleteAccount(name);
+  } catch (error) {
+    if (!error.count) throw error;
+    const { count } = error;
     showAccountStatus(`${name} still has ${count} transaction${count === 1 ? '' : 's'} filed under it. Delete or re-file ${count === 1 ? 'it' : 'them'} on the List tab first.`);
     return;
   }
-  await db.deleteAccount(name);
   showAccountStatus('');
   await refresh();
 }
@@ -2635,24 +2604,16 @@ document.getElementById('sample-button').addEventListener('click', async () => {
   }
 
   try {
-    // Accounts first, and through ensureAccount so an account the user
-    // already has keeps its own spelling and its own opening balance.
-    for (const account of SAMPLE_ACCOUNTS) {
-      const name = await db.ensureAccount(account.name, account.opening_balance);
-      for (const row of rows) if (row.account === account.name) row.account = name;
-    }
+    // One transaction. An account the user already has (in any casing) keeps
+    // its own spelling and opening balance, and the sample's rows file there.
     // Colours are part of the demonstration: an all-grey chart does not show
-    // that categories can be coloured at all. Only categories the sample
-    // actually uses are touched, and only ones that have no colour yet — a
-    // colour already chosen is the user's, not the sample's to overwrite.
-    let coloured = 0;
-    for (const category of state.categories) {
-      const wanted = SAMPLE_COLOURS.get(category.name);
-      if (!wanted || category.colour) continue;
-      await db.putCategory(category.name, { colour: wanted });
-      coloured += 1;
-    }
-    await db.putTransactions(rows);
+    // that categories can be coloured at all. Only categories the sample uses
+    // and that have no colour yet are touched; a chosen colour is the user's.
+    const colours = state.categories
+      .filter((category) => SAMPLE_COLOURS.has(category.name) && !category.colour)
+      .map((category) => ({ name: category.name, colour: SAMPLE_COLOURS.get(category.name) }));
+    const coloured = colours.length;
+    await db.fileBatch({ accounts: SAMPLE_ACCOUNTS, categories: colours, rows });
     sampleStatus.className = 'is-ok';
     sampleStatus.textContent = `Added ${rows.length} sample transactions`
       + (coloured ? ` and coloured ${coloured} categories.` : '.')
