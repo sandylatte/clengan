@@ -1,5 +1,6 @@
-import { groupDigits, rupiahToCents, centsToRupiahDigits } from './money.js';
-import { BUCKETS, TRANSFER_CATEGORY, categoryOptions } from './budget.js';
+import { groupDigits, centsToRupiahDigits } from './money.js';
+import { TRANSFER_CATEGORY, categoryOptions } from './budget.js';
+import { draftAmount } from './entry.js';
 import { attachCalendar, fromISO, formatDate } from './calendar.js';
 import { appendNamed } from './dialog.js';
 
@@ -133,28 +134,27 @@ export function editTransaction({ txn, accounts, categories, usedCategories }) {
     };
 
     dialog.querySelector('.dialog__confirm').onclick = () => {
-      const magnitude = rupiahToCents($('edit-amount').value);
-      if (magnitude === null || magnitude <= 0) {
-        error.textContent = 'Enter an amount greater than zero.';
+      // The kind is the row's own, so the sign is never taken from the field.
+      const kind = isTransfer ? 'transfer' : (isIncome ? 'income' : 'expense');
+      const draft = draftAmount(kind, $('edit-amount').value, $('edit-bucket').value);
+      if (draft.error) {
+        error.textContent = draft.error;
         return;
       }
       if (!$('edit-date').value) {
         error.textContent = 'Choose a date.';
         return;
       }
-      const bucket = !isTransfer && !isIncome && BUCKETS.includes($('edit-bucket').value)
-        ? $('edit-bucket').value
-        : null;
       finish({
         ...txn,
-        // Sign comes from the row this always was, never from the field.
-        amount: txn.amount < 0 ? -magnitude : magnitude,
+        // A transfer half keeps the direction it already had.
+        amount: isTransfer && txn.amount < 0 ? -draft.amount : draft.amount,
         date: $('edit-date').value,
         name: $('edit-name').value.trim(),
         note: $('edit-note').value,
         account: $('edit-account').value,
         category: isTransfer ? TRANSFER_CATEGORY : $('edit-category').value,
-        bucket,
+        bucket: draft.bucket,
       });
     };
 

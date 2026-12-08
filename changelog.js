@@ -7,6 +7,21 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v152',
+    date: '2026-12-08',
+    notes: [
+      'The app can no longer get stuck reloading over and over after an update.',
+    ],
+  },
+  {
+    version: 'clengan-v151',
+    date: '2026-11-30',
+    notes: [
+      'A recurring payment set up before 7am on the 1st of a month no longer asks to be paid straight away.',
+      'Add, Edit and Recurring now check the amount the same way and say the same thing when it is missing or zero.',
+    ],
+  },
+  {
     version: 'clengan-v150',
     date: '2026-11-30',
     notes: [

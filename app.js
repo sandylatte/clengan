@@ -19,6 +19,7 @@ import { exportXlsx, importXlsx, importPlanner } from './xlsx-io.js';
 import { attachCalendar, toISO, fromISO, formatDate } from './calendar.js';
 import { RELEASES } from './changelog.js';
 import { dashboardModel, splitValid } from './dashboard.js';
+import { draftAmount, localMonth } from './entry.js';
 import { SETTINGS, readSetting, EXPORT_KEYS } from './prefs.js';
 
 const setting = (key) => readSetting(db.getSetting, key);
@@ -325,33 +326,18 @@ form.addEventListener('submit', async (event) => {
     const account = document.getElementById('add-account').value.trim();
     const category = document.getElementById('add-category').value.trim();
 
-    const magnitude = rupiahToCents(document.getElementById('add-amount').value);
-    if (magnitude === null) {
-      addWarning('Enter an amount before saving.');
-      return;
-    }
-    if (magnitude <= 0) {
-      addWarning('The amount must be more than zero.');
+    const draft = draftAmount(kind, document.getElementById('add-amount').value, document.getElementById('add-bucket').value);
+    if (draft.error) {
+      addWarning(draft.error);
       return;
     }
 
     try {
       if (kind === 'transfer') {
         const to = document.getElementById('add-to').value.trim();
-        await db.addTransfer({ date, from: account, to, amount: magnitude, name, note });
+        await db.addTransfer({ date, from: account, to, amount: draft.amount, name, note });
       } else {
-        // Only an expense carries a bucket. Income is what the budget is
-        // divided FROM, so a spending bucket on it would be meaningless.
-        const chosen = document.getElementById('add-bucket').value;
-        await db.addFlow({
-          date,
-          account,
-          amount: kind === 'income' ? magnitude : -magnitude,
-          name,
-          category,
-          bucket: kind === 'expense' ? chosen : null,
-          note,
-        });
+        await db.addFlow({ date, account, amount: draft.amount, name, category, bucket: draft.bucket, note });
       }
     } catch (error) {
       addWarning(`This could not be saved. ${error.message}`);
@@ -464,9 +450,7 @@ const formatAmount = (cents) => {
 };
 
 const state = {
-  // Local, not toISOString: that is UTC, and in Jakarta it named the previous
-  // month until 7am on the 1st.
-  month: toISO(new Date()).slice(0, 7),
+  month: localMonth(),
   // Amounts start hidden on every launch and hide again whenever the app
   // leaves the screen. Never persisted: a reveal that survived a relaunch
   // would show the balance to whoever picks the phone up next.
@@ -1289,7 +1273,7 @@ function renderPie(slices, colours, breakdown) {
 // balance. It answers the question asked while recording: "how is this month
 // going". Always the CALENDAR month, never the month a picker is on, so the
 // figure means the same thing on every screen and every day.
-const currentMonth = () => toISO(new Date()).slice(0, 7);
+const currentMonth = () => localMonth();
 
 function headNet(slot, label, net, title) {
   const name = document.createElement('span');
@@ -2033,13 +2017,16 @@ document.getElementById('recurring-kind').addEventListener('change', () => {
 document.getElementById('recurring-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = document.getElementById('recurring-name').value.trim();
-  const magnitude = rupiahToCents(document.getElementById('recurring-amount').value);
+  const kind = document.getElementById('recurring-kind').value;
+  // No bucket: the row falls back to its category's, the same as a row
+  // typed by hand with the bucket left alone.
+  const draft = draftAmount(kind, document.getElementById('recurring-amount').value);
   const account = document.getElementById('recurring-account').value;
   const day = Number(document.getElementById('recurring-day').value);
   if (!name) return;
-  if (magnitude <= 0) {
+  if (draft.error) {
     recurringStatus.className = 'budget-note__warning';
-    recurringStatus.textContent = 'Enter an amount above zero.';
+    recurringStatus.textContent = draft.error;
     return;
   }
   if (!account) {
@@ -2047,27 +2034,23 @@ document.getElementById('recurring-form').addEventListener('submit', async (even
     recurringStatus.textContent = 'Choose the account this comes from.';
     return;
   }
-  const kind = document.getElementById('recurring-kind').value;
   try {
     await db.putRecurring({
-    id: crypto.randomUUID(),
-    name,
-    // Signed at rest, the same as a transaction. Storing a magnitude plus a
-    // kind would mean two places deciding the sign, and the ledger only
-    // survives because exactly one does.
-    amount: kind === 'income' ? magnitude : -magnitude,
-    account,
-    category: document.getElementById('recurring-category').value,
-    // No bucket: the row falls back to its category's, the same as a row
-    // typed by hand with the bucket left alone.
-    bucket: null,
-    note: '',
+      id: crypto.randomUUID(),
+      name,
+      // Signed at rest, the same as a transaction, so exactly one place
+      // decides the sign.
+      amount: draft.amount,
+      account,
+      category: document.getElementById('recurring-category').value,
+      bucket: null,
+      note: '',
       day: Math.min(31, Math.max(1, day)),
       // Never null on a new rule. A null would read as "has never run" and
       // make this month immediately due, filing a payment the moment the rule
       // is saved — exactly the surprise the confirm step exists to stop. The
       // current month is already accounted for; the next one is the first.
-      last_run: new Date().toISOString().slice(0, 7),
+      last_run: localMonth(),
       active: true,
     });
   } catch (error) {
@@ -2858,6 +2841,12 @@ if ('serviceWorker' in navigator) {
   document.addEventListener('input', () => { typed = true; }, true);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
+    // At most one automatic reload a minute: iPhone Safari was reported stuck
+    // reloading over and over, unable to enter anything. Breaking that loop
+    // matters more than taking an update instantly; the next launch gets it.
+    const last = Number(sessionStorage.getItem('clengan-sw-reload')) || 0;
+    if (Date.now() - last < 60000) return;
+    sessionStorage.setItem('clengan-sw-reload', String(Date.now()));
     if (!typed && !document.querySelector('dialog[open]')) {
       location.reload();
       return;
