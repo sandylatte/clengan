@@ -7,6 +7,14 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v153',
+    date: '2026-12-22',
+    notes: [
+      'On iPhone, when Safari drops the app\'s storage connection, the app now reconnects by itself and finishes the save instead of showing an error.',
+      'If it still cannot save, it tells you to refresh and check List first, so an entry is not added twice.',
+    ],
+  },
+  {
     version: 'clengan-v152',
     date: '2026-12-08',
     notes: [

@@ -1,7 +1,6 @@
 # Handoff
 
-Written 4 November 2026, updated 30 November (v150). v148 is pushed; v149,
-the db tests and v150 are committed locally, NOT pushed. Check the live `sw.js` and the App version tile
+Written 4 November 2026, updated 22 December (v153). v153 is pushed. Check the live `sw.js` and the App version tile
 on a phone before telling anyone a change is on their device.
 
 Read [README.md](README.md) for how to run it, [DESIGN.md](DESIGN.md) for the
@@ -561,6 +560,18 @@ in such a field blurs it and does nothing else; a handler that already called
 still submits.
 
 ## Traps. Read these before touching anything
+
+- **iPhone Safari drops the storage connection (v153).** It surfaces as
+  "Connection to Indexed Database server lost". `begin` in db.js retries the
+  open and readonly transactions once, and only `addFlow`/`addTransfer` replay a
+  write (`addRows`: same ids, `add()`, a ConstraintError on replay means it
+  already landed). Never replay any other readwrite transaction: a lost
+  connection can lose the acknowledgement of a commit that did land. A
+  `ConnectionLost` error's message replaces the screen's own "nothing changed"
+  wording on Add and List (`saveFailure` in app.js). Known side effect: when a
+  commit lands but its acknowledgement is lost, sync's edit stamp
+  (`watchEdits`) is taken at the next write or sync instead, so the row can
+  look slightly newer in a two-device conflict. Accepted; no data is lost.
 
 These have each cost real debugging time. They are not hypothetical.
 

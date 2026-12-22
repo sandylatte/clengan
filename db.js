@@ -133,9 +133,10 @@ export function openDb(name = DB_NAME) {
       dbPromise = null;
       // Another tab upgraded the database past this page's code. Nothing was
       // written; only a reload brings the code that can read the new shape.
-      reject(request.error?.name === 'VersionError'
-        ? new Error('A newer version of the app updated your data. Close and reopen the app, then try again.')
-        : request.error);
+      if (request.error?.name !== 'VersionError') { reject(request.error); return; }
+      const error = new Error('A newer version of the app updated your data. Close and reopen the app, then try again.');
+      error.name = 'VersionError';
+      reject(error);
     };
   });
   return dbPromise;
@@ -152,24 +153,74 @@ function forget(database) {
 // Every transaction starts here. `body` runs synchronously with the new
 // transaction, the same as the inline Promise executors it replaced.
 //
-// The one retry is data-safe: `database.transaction()` throwing means no
-// transaction exists, so nothing was read or written and none of `body` ran.
-// A failure once the transaction is running is never retried, because by then
-// part of a write may have been attempted and only its own abort undoes it.
+// iPhone Safari can drop the page's storage connection at any moment
+// ("Connection to Indexed Database server lost"). It shows up three ways: the
+// open fails, transaction() throws, or a running transaction aborts. Retrying
+// is only data-safe where nothing could have been written: the open, a
+// transaction() that threw (no transaction exists, none of `body` ran), and a
+// readonly transaction. A failed readwrite transaction is never replayed here,
+// because a dropped connection can lose the acknowledgement of a commit that
+// did land — replaying it is how a ledger doubles. addRows handles the one
+// write that can be replayed safely.
 function begin(stores, mode, body, retried = false) {
-  return openDb().then((database) => {
+  return openDb().catch((error) => {
+    if (retried || error.name === 'VersionError') throw friendly(error);
+    retried = true;
+    return openDb().catch((again) => { throw friendly(again); });
+  }).then((database) => {
     let transaction;
     try {
       transaction = database.transaction(stores, mode);
     } catch (error) {
-      if (retried || error.name !== 'InvalidStateError') throw error;
+      if (retried || error.name !== 'InvalidStateError') throw friendly(error);
       forget(database);
       return begin(stores, mode, body, true);
     }
     if (mode === 'readwrite') {
       transaction.addEventListener('complete', () => writeListeners.forEach((listener) => listener(stores)));
     }
-    return new Promise((resolve, reject) => body(transaction, resolve, reject));
+    return new Promise((resolve, reject) => {
+      // onerror and onabort both fire for one failure; act once.
+      let failed = false;
+      body(transaction, resolve, (error) => {
+        // A request's AbortError only says its transaction is aborting; the
+        // abort event that always follows carries the reason.
+        if (failed || error?.name === 'AbortError') return;
+        failed = true;
+        // The connection may be the thing that broke, so the next call opens
+        // a fresh one. close() waits for anything still running on it.
+        forget(database);
+        database.close();
+        if (mode === 'readonly' && !retried) resolve(begin(stores, mode, body, true));
+        else reject(friendly(error));
+      });
+    });
+  });
+}
+
+const LOST = 'Lost touch with the phone\'s storage. Refresh the page, then check List before entering this again — it may already be saved.';
+
+// Safari's own wording for a lost connection says only "Refresh the page",
+// which invites re-entering a save that may have landed.
+function friendly(error) {
+  return error?.name === 'UnknownError' ? Object.assign(new Error(LOST), { name: 'ConnectionLost', cause: error }) : error;
+}
+
+// Adds brand-new rows, retrying once if the write fails. Safe only because
+// the ids are made once, outside the retry, and written with add(): if the
+// first attempt landed and just lost its acknowledgement, the replay hits a
+// ConstraintError on the existing id and writes nothing, which means saved.
+function addRows(rows, value) {
+  const write = () => run('transactions', 'readwrite', (store) => {
+    for (const row of rows) store.add(row);
+    return { value };
+  });
+  return write().catch((error) => {
+    if (error?.name === 'ConstraintError') throw error;
+    return write().then(() => value, (again) => {
+      if (again?.name === 'ConstraintError') return value;
+      throw again;
+    });
   });
 }
 
@@ -320,7 +371,7 @@ function run(store, mode, work) {
   return begin(store, mode, (transaction, resolve, reject) => {
     const result = work(transaction.objectStore(store));
     transaction.oncomplete = () => resolve(result.value);
-    transaction.onerror = () => reject(transaction.error);
+    transaction.onerror = (event) => reject(event.target.error);
     transaction.onabort = () => reject(transaction.error);
   });
 }
@@ -558,7 +609,7 @@ export function renameAccount(from, to) {
     };
 
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(failure || transaction.error);
+    transaction.onerror = (event) => reject(failure || event.target.error);
     transaction.onabort = () => reject(failure || transaction.error);
   });
 }
@@ -597,10 +648,7 @@ export async function addFlow({ date, account, amount, name = '', category = '',
   }
   const accountId = await idForAccount(account);
   const id = crypto.randomUUID();
-  return run('transactions', 'readwrite', (store) => {
-    store.add({ id, date, account_id: accountId, amount, name, category, bucket, transfer_id: null, note });
-    return { value: id };
-  });
+  return addRows([{ id, date, account_id: accountId, amount, name, category, bucket, transfer_id: null, note }], id);
 }
 
 // Both rows are written inside one IndexedDB transaction. If either put
@@ -617,11 +665,10 @@ export async function addTransfer({ date, from, to, amount, name = '', note }) {
   if (fromAccount === toAccount) throw new RangeError('cannot transfer to the same account');
   const fromId = crypto.randomUUID();
   const toId = crypto.randomUUID();
-  return run('transactions', 'readwrite', (store) => {
-    store.add({ id: fromId, date, account_id: fromAccount, amount: -amount, name, category: TRANSFER_CATEGORY, bucket: null, transfer_id: toId, note });
-    store.add({ id: toId, date, account_id: toAccount, amount, name, category: TRANSFER_CATEGORY, bucket: null, transfer_id: fromId, note });
-    return { value: [fromId, toId] };
-  });
+  return addRows([
+    { id: fromId, date, account_id: fromAccount, amount: -amount, name, category: TRANSFER_CATEGORY, bucket: null, transfer_id: toId, note },
+    { id: toId, date, account_id: toAccount, amount, name, category: TRANSFER_CATEGORY, bucket: null, transfer_id: fromId, note },
+  ], [fromId, toId]);
 }
 
 // Enforces the transfer-pair invariant on edits: a transfer half cannot be
@@ -677,7 +724,7 @@ export async function updateTransaction(row) {
     };
 
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(failure || transaction.error);
+    transaction.onerror = (event) => reject(failure || event.target.error);
     transaction.onabort = () => reject(failure || transaction.error);
   });
 }
@@ -752,7 +799,7 @@ export function deleteAccount(name) {
       };
     };
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(failure || transaction.error);
+    transaction.onerror = (event) => reject(failure || event.target.error);
     transaction.onabort = () => reject(failure || transaction.error);
   });
 }
@@ -832,7 +879,7 @@ export function fileBatch({ accounts = [], categories = [], funds = [], settings
       };
     };
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(failure || transaction.error);
+    transaction.onerror = (event) => reject(failure || event.target.error);
     transaction.onabort = () => reject(failure || transaction.error);
   });
 }
@@ -857,7 +904,7 @@ export async function fileRecurring(txns, stamps) {
   const rows = await withAccountIds(txns);
   return begin(['transactions', 'recurring'], 'readwrite', (transaction, resolve, reject) => {
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
+    transaction.onerror = (event) => reject(event.target.error);
     transaction.onabort = () => reject(transaction.error);
     try {
       const txnStore = transaction.objectStore('transactions');
@@ -935,7 +982,7 @@ export function clearAll() {
     transaction.objectStore('transactions').clear();
     transaction.objectStore('accounts').clear();
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
+    transaction.onerror = (event) => reject(event.target.error);
     transaction.onabort = () => reject(transaction.error);
   });
 }

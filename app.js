@@ -340,7 +340,7 @@ form.addEventListener('submit', async (event) => {
         await db.addFlow({ date, account, amount: draft.amount, name, category, bucket: draft.bucket, note });
       }
     } catch (error) {
-      addWarning(`This could not be saved. ${error.message}`);
+      addWarning(saveFailure('This could not be saved.', error));
       return;
     }
 
@@ -740,7 +740,7 @@ async function deleteTransaction(txn) {
   try {
     removed = await db.deleteTransaction(txn.id);
   } catch (error) {
-    showListStatus(`This row was not deleted, and nothing changed. ${error.message}`);
+    showListStatus(saveFailure('This row was not deleted, and nothing changed.', error));
     return;
   }
   showListStatus('');
@@ -765,7 +765,7 @@ function offerUndo(message, rows) {
     try {
       await db.restoreTransactions(rows);
     } catch (error) {
-      showListStatus(`The row could not be put back. ${error.message}`);
+      showListStatus(saveFailure('The row could not be put back.', error));
       return;
     }
     await refresh();
@@ -776,6 +776,12 @@ function offerUndo(message, rows) {
   status.append(' ', undo);
   clearTimeout(undoTimer);
   undoTimer = setTimeout(() => { if (status.contains(undo)) showListStatus(''); }, UNDO_MS);
+}
+
+// After a lost connection the app cannot know whether the write landed, so
+// the screen's own "not saved / nothing changed" would be a guess.
+function saveFailure(prefix, error) {
+  return error.name === 'ConnectionLost' ? error.message : `${prefix} ${error.message}`;
 }
 
 async function openEditor(txn) {
@@ -791,7 +797,7 @@ async function openEditor(txn) {
   try {
     await db.updateTransaction(result);
   } catch (error) {
-    showListStatus(`That change was not saved, and nothing moved. ${error.message}`);
+    showListStatus(saveFailure('That change was not saved, and nothing moved.', error));
     return;
   }
   showListStatus('');

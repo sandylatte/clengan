@@ -210,3 +210,79 @@ test('an account with rows cannot be deleted; an empty one can', async () => {
   await db.deleteAccount('Spare');
   assert.equal(await db.findAccount('Spare'), null);
 });
+
+// Safari dropping the storage connection mid-transaction. `landed` decides
+// whether the write committed before the acknowledgement was lost.
+function loseNext(mode, count, { landed }) {
+  const original = IDBDatabase.prototype.transaction;
+  const lost = new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError');
+  let left = count;
+  IDBDatabase.prototype.transaction = function (stores, txMode = 'readonly') {
+    const tx = original.call(this, stores, txMode);
+    if (txMode !== mode || left === 0) return tx;
+    left -= 1;
+    // fake-indexeddb reads .error while committing, so it reports the loss
+    // only once the transaction has finished.
+    let gone = false;
+    Object.defineProperty(tx, 'error', { get: () => (gone ? lost : null) });
+    if (landed) {
+      let onabort;
+      Object.defineProperty(tx, 'oncomplete', { set() {}, get: () => null });
+      Object.defineProperty(tx, 'onabort', { set(handler) { onabort = handler; }, get: () => onabort });
+      tx.addEventListener('complete', () => { gone = true; onabort(); });
+    } else {
+      tx.addEventListener('abort', () => { gone = true; }, { capture: true });
+      queueMicrotask(() => tx.abort());
+    }
+    return tx;
+  };
+  return () => { IDBDatabase.prototype.transaction = original; };
+}
+
+const entry = { date: '2026-12-01', account: 'Cash', amount: -500, category: 'Rent' };
+
+test('a save whose acknowledgement is lost is not written twice', async () => {
+  const db = await freshDb();
+  await db.putAccount('Cash', 0);
+  const restore = loseNext('readwrite', 1, { landed: true });
+  try { await db.addFlow(entry); } finally { restore(); }
+  await db.putAccount('Bank', 0);
+  const restore2 = loseNext('readwrite', 1, { landed: true });
+  try {
+    await db.addTransfer({ date: '2026-12-01', from: 'Cash', to: 'Bank', amount: 300 });
+  } finally { restore2(); }
+  const rows = await db.allTransactions();
+  assert.equal(rows.filter((row) => row.amount === -500).length, 1);
+  assert.equal(rows.filter((row) => Math.abs(row.amount) === 300).length, 2);
+});
+
+test('a save lost before it landed is written once on the retry', async () => {
+  const db = await freshDb();
+  await db.putAccount('Cash', 0);
+  const restore = loseNext('readwrite', 1, { landed: false });
+  try { await db.addFlow(entry); } finally { restore(); }
+  assert.equal((await db.allTransactions()).length, 1);
+});
+
+test('a read that loses its connection is retried', async () => {
+  const db = await freshDb();
+  await db.putAccount('Cash', 0);
+  await db.addFlow(entry);
+  const restore = loseNext('readonly', 1, { landed: false });
+  try { assert.equal((await db.allTransactions()).length, 1); } finally { restore(); }
+});
+
+test('an edit is not replayed, and a lasting loss says to refresh and check List', async () => {
+  const db = await freshDb();
+  await db.putAccount('Cash', 0);
+  const id = await db.addFlow(entry);
+  const restore = loseNext('readwrite', 3, { landed: false });
+  try {
+    await assert.rejects(db.addFlow(entry), { name: 'ConnectionLost', message: /Refresh the page, then check List/ });
+    const [row] = await db.allTransactions();
+    await assert.rejects(db.updateTransaction({ ...row, amount: -1 }), /Refresh the page/);
+  } finally { restore(); }
+  const rows = await db.allTransactions();
+  assert.equal(rows.length, 1);
+  assert.equal(rows.find((row) => row.id === id).amount, -500);
+});
