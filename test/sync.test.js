@@ -19,19 +19,26 @@ async function dekFor(password = 'pw') {
 function fakeIo(initial = {}) {
   const stores = { transactions: [], accounts: [], settings: [], ...initial };
   const meta = {};
+  const holds = (store, key, before) => canonical(
+    stores[store].find((r) => String(r[KEY_PATHS[store]]) === String(key)),
+  ) === canonical(before);
   return {
     stores,
     meta,
     readAll: async () => JSON.parse(JSON.stringify(stores)),
-    write: async (store, record) => {
+    write: async (store, record, before) => {
       const keyPath = KEY_PATHS[store];
+      if (!holds(store, record[keyPath], before)) return false;
       const at = stores[store].findIndex((r) => r[keyPath] === record[keyPath]);
       if (at >= 0) stores[store][at] = record;
       else stores[store].push(record);
+      return true;
     },
-    remove: async (store, key) => {
+    remove: async (store, key, before) => {
       const keyPath = KEY_PATHS[store];
+      if (!holds(store, key, before)) return false;
       stores[store] = stores[store].filter((r) => String(r[keyPath]) !== String(key));
+      return true;
     },
     getMeta: async (key, fallback) => (key in meta ? meta[key] : fallback),
     setMeta: async (key, value) => { meta[key] = value; },
@@ -409,3 +416,136 @@ test('a ledger bigger than one push goes up in batches', async () => {
   assert.ok(transport.pushes.every((batch) => batch.length <= PUSH_BATCH));
   assert.equal(transport.held.size, 2500);
 });
+
+// What signOut leaves behind: the account goes, the edit times stay.
+const signOutOf = (io) => {
+  for (const key of Object.keys(io.meta)) if (key !== 'edits') delete io.meta[key];
+};
+const syncAt = (io, transport, dek, now) => runSync({ io, transport, dek, keyPaths: KEY_PATHS, now });
+
+test('signing out and back in does not undo a newer edit from the other device', async () => {
+  const transport = fakeTransport();
+  const dek = await dekFor();
+  const phone = fakeIo({ transactions: [{ id: 'a', v: 1 }] });
+  await syncAt(phone, transport, dek, 1000);
+  const laptop = fakeIo();
+  await syncAt(laptop, transport, dek, 1000);
+  laptop.stores.transactions[0] = { id: 'a', v: 9 };
+  await syncAt(laptop, transport, dek, 2000);
+
+  signOutOf(phone);
+  await syncAt(phone, transport, dek, 3000);
+  await syncAt(laptop, transport, dek, 4000);
+  assert.deepEqual(phone.stores.transactions, [{ id: 'a', v: 9 }]);
+  assert.deepEqual(laptop.stores.transactions, [{ id: 'a', v: 9 }]);
+});
+
+test('an edit made while signed out is kept when signing back in', async () => {
+  const transport = fakeTransport();
+  const dek = await dekFor();
+  const phone = fakeIo({ transactions: [{ id: 'a', v: 1 }] });
+  await syncAt(phone, transport, dek, 1000);
+  signOutOf(phone);
+  phone.stores.transactions[0] = { id: 'a', v: 2 };
+  await stampEdits({ io: phone, keyPaths: KEY_PATHS, now: 2000 });
+  await syncAt(phone, transport, dek, 3000);
+  assert.deepEqual(phone.stores.transactions, [{ id: 'a', v: 2 }]);
+});
+
+test('a received row keeps the time it was edited, not the time it arrived', async () => {
+  const transport = fakeTransport();
+  const dek = await dekFor();
+  const laptop = fakeIo({ transactions: [{ id: 'a', v: 1 }] });
+  await syncAt(laptop, transport, dek, 1000);
+  const phone = fakeIo();
+  await syncAt(phone, transport, dek, 5000);
+  await stampEdits({ io: phone, keyPaths: KEY_PATHS, now: 5001 });
+
+  // Edited on the laptop before the phone received the old one, sent after.
+  laptop.stores.transactions[0] = { id: 'a', v: 2 };
+  await stampEdits({ io: laptop, keyPaths: KEY_PATHS, now: 4000 });
+  await syncAt(laptop, transport, dek, 6000);
+  signOutOf(phone);
+  await syncAt(phone, transport, dek, 7000);
+  assert.deepEqual(phone.stores.transactions, [{ id: 'a', v: 2 }]);
+});
+
+test('a device signing in for the first time takes the account\'s version of what both hold', async () => {
+  const transport = fakeTransport();
+  const dek = await dekFor();
+  const phone = fakeIo({ settings: [{ key: 'split', value: 'mine' }] });
+  await syncAt(phone, transport, dek, 1000);
+  const fresh = fakeIo({
+    settings: [{ key: 'split', value: 'default' }], transactions: [{ id: 'only-here', v: 1 }],
+  });
+  await syncAt(fresh, transport, dek, 2000);
+  await syncAt(phone, transport, dek, 3000);
+  for (const io of [phone, fresh]) {
+    assert.deepEqual(io.stores.settings, [{ key: 'split', value: 'mine' }]);
+    assert.deepEqual(io.stores.transactions, [{ id: 'only-here', v: 1 }]);
+  }
+});
+
+test('an edit beats the version it replaced even when that came from a fast clock', async () => {
+  const transport = fakeTransport();
+  const dek = await dekFor();
+  const fast = fakeIo({ transactions: [{ id: 'a', v: 1 }] });
+  await syncAt(fast, transport, dek, 1000);
+  fast.stores.transactions[0] = { id: 'a', v: 2 };
+  await syncAt(fast, transport, dek, 900000);
+  const phone = fakeIo();
+  await syncAt(phone, transport, dek, 2000);
+  phone.stores.transactions[0] = { id: 'a', v: 3 };
+  await syncAt(phone, transport, dek, 3000);
+  await syncAt(fast, transport, dek, 900001);
+  assert.deepEqual(fast.stores.transactions, [{ id: 'a', v: 3 }]);
+});
+
+test('an edit made during a sync survives the other device\'s version arriving', async () => {
+  const transport = fakeTransport();
+  const dek = await dekFor();
+  const laptop = fakeIo({ transactions: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] });
+  await syncAt(laptop, transport, dek, 1000);
+  const phone = fakeIo();
+  await syncAt(phone, transport, dek, 1000);
+  laptop.stores.transactions = [{ id: 'a', v: 9 }];
+  await syncAt(laptop, transport, dek, 900000); // its clock runs ahead
+
+  const pull = transport.pull.bind(transport);
+  transport.pull = async (since) => {
+    const result = await pull(since);
+    phone.stores.transactions = [{ id: 'a', v: 2 }, { id: 'b', v: 2 }];
+    return result;
+  };
+  await syncAt(phone, transport, dek, 3000);
+  transport.pull = pull;
+  assert.deepEqual(phone.stores.transactions, [{ id: 'a', v: 2 }, { id: 'b', v: 2 }]);
+
+  await syncAt(phone, transport, dek, 4000);
+  await syncAt(laptop, transport, dek, 5000);
+  assert.deepEqual(laptop.stores.transactions, [{ id: 'a', v: 2 }, { id: 'b', v: 2 }]);
+});
+
+for (const lost of ['the pull', 'the reply to the push']) {
+  test(`a change made after ${lost} fails is not undone by the next sync`, async () => {
+    const transport = fakeTransport();
+    const dek = await dekFor();
+    const io = fakeIo({ transactions: [{ id: 'a', v: 1 }, { id: 'b', v: 1 }] });
+    await syncAt(io, transport, dek, 1000);
+    io.stores.transactions = [{ id: 'a', v: 1 }, { id: 'b', v: 2 }, { id: 'new', v: 1 }];
+    const { push, pull } = transport;
+    if (lost === 'the pull') transport.pull = async () => { throw new Error('offline'); };
+    else transport.push = async function send(records) { await push.call(this, records); throw new Error('offline'); };
+    await assert.rejects(syncAt(io, transport, dek, 2000), /offline/);
+    Object.assign(transport, { push, pull });
+
+    // The new row is deleted again and the edit put back.
+    io.stores.transactions = [{ id: 'a', v: 1 }, { id: 'b', v: 1 }];
+    await syncAt(io, transport, dek, 3000);
+    const other = fakeIo();
+    await syncAt(other, transport, dek, 4000);
+    for (const device of [io, other]) {
+      assert.deepEqual(device.stores.transactions, [{ id: 'a', v: 1 }, { id: 'b', v: 1 }]);
+    }
+  });
+}

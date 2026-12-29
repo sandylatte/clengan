@@ -7,6 +7,13 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v154',
+    date: '2026-12-23',
+    notes: [
+      'More groundwork for syncing, which is still not switched on: signing back in no longer undoes newer changes from your other device, and a lost connection no longer brings deleted entries back.',
+    ],
+  },
+  {
     version: 'clengan-v153',
     date: '2026-12-22',
     notes: [

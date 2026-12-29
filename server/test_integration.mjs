@@ -17,7 +17,7 @@ import {
   KDFS, createIdentity, authVerifierFor, unlock, unlockWithRecoveryCode,
   changePassword, encryptRecord, decryptRecord,
 } from '../vault.js';
-import { Transport, runSync } from '../sync.js';
+import { Transport, runSync, canonical } from '../sync.js';
 
 // The real 600k KDF three times over is ~2s of nothing. The cost parameter is
 // tested in test/vault.test.js; this file is about the wiring.
@@ -185,17 +185,24 @@ const KEY_PATHS = { transactions: 'id', accounts: 'id', settings: 'key' };
 function device(initial = {}) {
   const stores = { transactions: [], accounts: [], settings: [], ...initial };
   const meta = {};
+  const holds = (store, key, before) => canonical(
+    stores[store].find((r) => String(r[KEY_PATHS[store]]) === String(key)),
+  ) === canonical(before);
   return {
     stores,
     readAll: async () => JSON.parse(JSON.stringify(stores)),
-    write: async (store, record) => {
+    write: async (store, record, before) => {
       const kp = KEY_PATHS[store];
+      if (!holds(store, record[kp], before)) return false;
       const at = stores[store].findIndex((r) => r[kp] === record[kp]);
       if (at >= 0) stores[store][at] = record; else stores[store].push(record);
+      return true;
     },
-    remove: async (store, key) => {
+    remove: async (store, key, before) => {
       const kp = KEY_PATHS[store];
+      if (!holds(store, key, before)) return false;
       stores[store] = stores[store].filter((r) => String(r[kp]) !== String(key));
+      return true;
     },
     getMeta: async (key, fallback) => (key in meta ? meta[key] : fallback),
     setMeta: async (key, value) => { meta[key] = value; },

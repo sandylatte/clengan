@@ -172,8 +172,15 @@ runs after every local write (via `onWrite` in `db.js`, which every
 transaction passes through) and records the first time each record was seen
 in its current form; a delete is stamped the same way. The first version
 stamped at sync time, so a laptop's Monday edit, synced on Wednesday, beat
-the phone's Tuesday edit of the same row. An edit made before sign-in, or
-while the app was closed between write and stamp, falls back to sync time.
+the phone's Tuesday edit of the same row. An edit whose stamp was missed
+because the app closed first falls back to sync time.
+
+The stamps survive signing out, and a received record keeps the sender's
+stamp. Otherwise signing back in sent every old row as if just edited and undid
+newer edits from other devices. A device that has never synced has no stamps:
+its records count as undated, and the account's version of anything both hold
+stands. A new stamp is always later than the one it replaces, so a device with
+a fast clock cannot make its version unbeatable.
 
 This is lossy and the doc should say so plainly: two devices editing the same
 transaction while both offline will silently lose one edit. For one person with
@@ -339,7 +346,16 @@ Each step is verifiable before the next one starts.
    same test caught a second case: the pull's echo of our own push overwrote
    an edit made during the sync, so a pulled record identical to what we read
    at the start is no longer written. **And edits are stamped when made**
-   (see Conflicts). Still lossy by design: two devices editing the same row
+   (see Conflicts).
+
+   A pulled version replaces a record only if the disk still holds what the
+   sync read, checked in the write's own transaction. And what is about to be
+   sent is noted in the baseline first, with no hash, so a sync that dies
+   after reaching the server still knows a later delete needs a tombstone.
+   **Not covered:** a record deleted while signed out comes back on signing
+   in, because the baseline that would show the delete is gone.
+
+   Still lossy by design: two devices editing the same row
    offline keep the later edit and drop the other.
 
    **Rate limits** were already handled where the server has them (salt,

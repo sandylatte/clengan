@@ -940,17 +940,33 @@ export async function putTransactions(txns) {
 
 export const readStoreRaw = (store) => readAll(store);
 
-export function putRaw(store, value) {
+// Both act only if `isCurrent` accepts the stored record (undefined when there
+// is none), and resolve to whether they did. The check shares the write's
+// transaction so no save can land between the two; it must be synchronous,
+// because a transaction closes itself across an await.
+export function putRaw(store, value, isCurrent) {
   return run(store, 'readwrite', (objectStore) => {
-    objectStore.put(value);
-    return { value: undefined };
+    const result = { value: false };
+    const request = objectStore.get(value[objectStore.keyPath]);
+    request.onsuccess = () => {
+      if (!isCurrent(request.result)) return;
+      objectStore.put(value);
+      result.value = true;
+    };
+    return result;
   });
 }
 
-export function deleteRaw(store, key) {
+export function deleteRaw(store, key, isCurrent) {
   return run(store, 'readwrite', (objectStore) => {
-    objectStore.delete(key);
-    return { value: undefined };
+    const result = { value: false };
+    const request = objectStore.get(key);
+    request.onsuccess = () => {
+      if (!isCurrent(request.result)) return;
+      objectStore.delete(key);
+      result.value = true;
+    };
+    return result;
   });
 }
 
@@ -970,9 +986,14 @@ export function putSyncMeta(key, value) {
   });
 }
 
+// Everything but `edits`: those times describe this device's own records, and
+// without them signing back in would send every old row as if just edited.
 export function clearSyncMeta() {
   return run('sync', 'readwrite', (store) => {
-    store.clear();
+    const request = store.getAllKeys();
+    request.onsuccess = () => {
+      for (const key of request.result) if (key !== 'edits') store.delete(key);
+    };
     return { value: undefined };
   });
 }

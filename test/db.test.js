@@ -286,3 +286,23 @@ test('an edit is not replayed, and a lasting loss says to refresh and check List
   assert.equal(rows.length, 1);
   assert.equal(rows.find((row) => row.id === id).amount, -500);
 });
+
+test('a sync write or removal leaves a record alone once it has changed', async () => {
+  const db = await freshDb();
+  const is = (v) => (stored) => stored?.value === v;
+  assert.equal(await db.putRaw('settings', { key: 'x', value: 1 }, is(undefined)), true);
+  assert.equal(await db.putRaw('settings', { key: 'x', value: 2 }, is(9)), false);
+  assert.equal(await db.deleteRaw('settings', 'x', is(9)), false);
+  assert.equal(await db.getSetting('x'), 1);
+  assert.equal(await db.deleteRaw('settings', 'x', is(1)), true);
+  assert.equal(await db.getSetting('x', 'gone'), 'gone');
+});
+
+test('signing out forgets the account but keeps when each record was edited', async () => {
+  const db = await freshDb();
+  await db.putSyncMeta('token', 't');
+  await db.putSyncMeta('edits', { a: { hash: 'h', at: 5 } });
+  await db.clearSyncMeta();
+  assert.equal(await db.getSyncMeta('token'), null);
+  assert.deepEqual(await db.getSyncMeta('edits'), { a: { hash: 'h', at: 5 } });
+});

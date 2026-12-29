@@ -184,11 +184,20 @@ const editKey = (store, key) => JSON.stringify([store, key]);
  * `at`, so an edit stamped at sync time would let Monday's offline edit beat
  * Tuesday's just by syncing on Wednesday.
  *
+ * On a device that has never stamped, nothing says how old its records are, so
+ * they get 0 and lose to whatever the account already holds: a new phone's
+ * default settings must not replace the real ones.
+ *
+ * A new stamp is always later than the one it replaces, so an edit still wins
+ * over a version that came from a device whose clock runs ahead.
+ *
  * Keyed by the plain store and key, not the sync id: this never leaves the
  * device, and the sync id needs the DEK, which is only in memory while unlocked.
  */
 export async function stampEdits({ io, keyPaths, now = Date.now() }) {
-  const edits = { ...(await io.getMeta('edits', {})) };
+  const known = await io.getMeta('edits', null);
+  const edits = { ...known };
+  const stamp = (at) => (known ? Math.max(now, (edits[at]?.at ?? 0) + 1) : 0);
   const seen = new Set();
   for (const [store, records] of Object.entries(await io.readAll())) {
     if (!(store in keyPaths)) continue;
@@ -198,13 +207,13 @@ export async function stampEdits({ io, keyPaths, now = Date.now() }) {
       const at = editKey(store, key);
       seen.add(at);
       const hash = await hashRecord(record);
-      if (edits[at]?.hash !== hash) edits[at] = { hash, at: now };
+      if (edits[at]?.hash !== hash) edits[at] = { hash, at: stamp(at) };
     }
   }
   // shortcut: one entry per record ever deleted on this device stays forever;
   // prune null entries once pushed if the map ever grows large enough to notice.
   for (const at of Object.keys(edits)) {
-    if (!seen.has(at) && edits[at].hash !== null) edits[at] = { hash: null, at: now };
+    if (!seen.has(at) && edits[at].hash !== null) edits[at] = { hash: null, at: stamp(at) };
   }
   await io.setMeta('edits', edits);
   return edits;
@@ -250,11 +259,15 @@ export class Transport {
 /**
  * One sync. `io` is the seam the tests replace:
  *
- *   readAll()               -> {store: [records]}
- *   write(store, record)    -> void
- *   remove(store, key)      -> void
- *   getMeta(key, fallback)  -> value
- *   setMeta(key, value)     -> void
+ *   readAll()                     -> {store: [records]}
+ *   write(store, record, before)  -> whether it wrote
+ *   remove(store, key, before)    -> whether it removed
+ *   getMeta(key, fallback)        -> value
+ *   setMeta(key, value)           -> void
+ *
+ * `before` is the record as this sync read it, undefined if there was none.
+ * write and remove must leave the disk alone unless it still holds exactly
+ * that: anything else was saved during the sync, and goes up on the next one.
  *
  * Returns a summary rather than throwing on a partial result, because a sync
  * that pushed but failed to pull is a real and recoverable state and the UI
@@ -271,7 +284,15 @@ export async function runSync({ io, transport, dek, keyPaths, now = Date.now() }
 
   const stores = await io.readAll();
   const current = await snapshot(stores, keyPaths, idKey);
-  const { changed, deleted } = outbox(current, baseline);
+  const { changed: differs, deleted } = outbox(current, baseline);
+
+  // On a first sync the account may already hold a record whose age here is
+  // unknown (see stampEdits). The account's version stands: not sent, and the
+  // pull below brings it.
+  const undated = (id) => editedAt(current[id].store, current[id].key) === 0;
+  const held = cursor === 0 && differs.some(undated)
+    ? new Set((await transport.pull(0)).records.map((record) => record.id)) : new Set();
+  const changed = differs.filter((id) => !(held.has(id) && undated(id)));
 
   // Indexed once so a changed record can be found without rescanning. The
   // baseline stores the key alongside the hash so a DELETED record — which by
@@ -299,9 +320,18 @@ export async function runSync({ io, transport, dek, keyPaths, now = Date.now() }
     payload.push({ ...blob, updatedAt: editedAt(gone?.store, gone?.key), deleted: true });
   }
 
+  // Noted before sending, because a sync that fails from here on may still have
+  // reached the server. A null hash matches nothing, so the next sync sends the
+  // record again, or a tombstone if it was deleted in the meantime.
+  if (changed.length) {
+    const sending = { ...baseline };
+    for (const id of changed) sending[id] = { ...current[id], hash: null };
+    await io.setMeta('snapshot', sending);
+  }
+
   // The server refuses more than 2,000 records in one push (and bodies over
   // 8 MB), so a first sync of a long ledger goes up in batches. A batch that
-  // fails stops the run before the baseline moves, and the next sync resends
+  // fails stops the run before the baseline settles, and the next sync resends
   // everything; the server takes an identical updatedAt again, so that is safe.
   for (let start = 0; start < payload.length; start += PUSH_BATCH) {
     await transport.push(payload.slice(start, start + PUSH_BATCH));
@@ -317,6 +347,12 @@ export async function runSync({ io, transport, dek, keyPaths, now = Date.now() }
   const settled = { ...baseline };
   for (const id of changed) settled[id] = current[id];
   for (const id of deleted) delete settled[id];
+
+  // Received records keep the time they were edited, not the time they landed.
+  // Noted even when a save made during the sync stops the write: that save is
+  // then stamped later than the version it has to beat.
+  const received = {};
+  const before = (id) => byId.get(id)?.record;
 
   let applied = 0;
   let skipped = 0;
@@ -337,17 +373,20 @@ export async function runSync({ io, transport, dek, keyPaths, now = Date.now() }
     // The echo of our own push, or a version we already hold. Writing it would
     // only overwrite an edit made since the sync read the database.
     if (current[item.id]?.hash === hash) continue;
-    await io.write(item.store, value);
-    applied += 1;
+    received[editKey(item.store, key)] = { hash, at: item.blob.updatedAt };
+    if (await io.write(item.store, value, before(item.id))) applied += 1;
   }
   for (const item of tombstones) {
     if (!(item.store in keyPaths)) { skipped += 1; continue; }
     const marker = await decryptRecord(dek, item.id, item.blob);
     if (marker.key === undefined) continue;
-    await io.remove(marker.store ?? item.store, marker.key);
     delete settled[item.id];
-    removed += 1;
+    const store = marker.store ?? item.store;
+    received[editKey(store, marker.key)] = { hash: null, at: item.blob.updatedAt };
+    if (await io.remove(store, marker.key, before(item.id))) removed += 1;
   }
+
+  await io.setMeta('edits', { ...(await io.getMeta('edits', {})), ...received });
 
   await io.setMeta('snapshot', settled);
   await io.setMeta('cursor', pulled.seq ?? cursor);
@@ -368,6 +407,8 @@ export async function runSync({ io, transport, dek, keyPaths, now = Date.now() }
 // Everything above is pure or transport-shaped and is what the node suite
 // exercises.
 
+const stillIs = (before) => (stored) => canonical(stored) === canonical(before);
+
 export const dbIo = {
   keyPaths: SYNCABLE,
   async readAll() {
@@ -376,8 +417,8 @@ export const dbIo = {
     );
     return Object.fromEntries(entries);
   },
-  write: (store, record) => putRaw(store, record),
-  remove: (store, key) => deleteRaw(store, key),
+  write: (store, record, before) => putRaw(store, record, stillIs(before)),
+  remove: (store, key, before) => deleteRaw(store, key, stillIs(before)),
   getMeta: (key, fallback) => getSyncMeta(key, fallback),
   setMeta: (key, value) => putSyncMeta(key, value),
 };
@@ -435,7 +476,8 @@ export async function signInWithRecoveryCode(transport, email, code) {
  * Forget the account on THIS device. Local records are untouched — the ledger
  * was always local first and signing out of sync is not a reason to delete it.
  * The cursor and snapshot go, so signing back in re-syncs from scratch rather
- * than trusting a baseline from a previous session.
+ * than trusting a baseline from a previous session. The edit times stay (see
+ * clearSyncMeta), so that sync does not undo newer edits from other devices.
  */
 export async function signOut(transport) {
   try {
@@ -449,9 +491,9 @@ export async function signOut(transport) {
 
 /**
  * Stamps edits shortly after every local write while an account is signed in,
- * so an edit made offline carries the time it was made. Writes to the `sync`
- * store are this module's own bookkeeping and are ignored, or stamping would
- * trigger itself forever.
+ * and after signing out of one, so an edit made offline or signed out carries
+ * the time it was made. Writes to the `sync` store are this module's own
+ * bookkeeping and are ignored, or stamping would trigger itself forever.
  */
 export function watchEdits() {
   let timer = null;
@@ -459,7 +501,9 @@ export function watchEdits() {
     if ([].concat(stores).every((store) => store === 'sync')) return;
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      if (await session()) await stampEdits({ io: dbIo, keyPaths: SYNCABLE }).catch(() => {});
+      if (await session() || await getSyncMeta('edits')) {
+        await stampEdits({ io: dbIo, keyPaths: SYNCABLE }).catch(() => {});
+      }
     }, 1000);
   });
 }
