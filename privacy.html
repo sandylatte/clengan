@@ -34,41 +34,72 @@
 <body>
 
 <h1>Privacy</h1>
-<p class="date">Clengan · last updated 22 September 2026</p>
+<p class="date">Clengan · last updated 29 December 2026</p>
 
-<p><strong>Clengan does not collect anything.</strong> There is no account, no
-server, and no analytics. Your financial records never leave the device you
-typed them into, because there is nowhere for them to go.</p>
+<p><strong>Clengan's makers collect nothing.</strong> There is no Clengan
+account, no Clengan server and no analytics. Your saved records stay on the
+device you typed them into. The one feature that sends anything anywhere is
+Chat, and it is off until you turn it on.</p>
 
 <h2>Where your data lives</h2>
-<p>Everything you enter — transactions, accounts, categories, budget settings —
-is stored in your browser's own storage (IndexedDB) on your device. Your chosen
-colour theme is stored the same way. None of it is transmitted.</p>
+<p>Everything you save, such as transactions, accounts, categories and budget
+settings, is stored in your browser's own storage on your device. So are your
+colour theme, your PIN, chat's unsaved drafts and, if you add one, your AI key.</p>
 
 <h2>What is sent over the network</h2>
-<p>The app's own files, once, when you install or update it. That is all.
-Clengan makes no request to any third party: the spreadsheet library, the
-animation library and the number font are bundled with the app rather than fetched
-from anyone else's server. There are no trackers, no advertising identifiers,
-no crash reporting and no usage statistics.</p>
-<p>After the first load the app works fully offline.</p>
+<p>The app's own files, when you install or update it. The spreadsheet library,
+the animation library and the number font are bundled with the app rather than
+fetched from anyone else's server. There are no trackers, no advertising
+identifiers, no crash reporting and no usage statistics.</p>
+<p>With Chat off, that is all, and the app works fully offline.</p>
+
+<h2>If you turn on Chat</h2>
+<p>Chat uses Claude, an AI made by Anthropic, through a key you get from them and
+enter in Settings. Your device then talks to Anthropic directly. Nothing passes
+through us.</p>
+<p>Each time you send a message, this goes to Anthropic:</p>
+<ul>
+  <li>the message, and the photo if you added one</li>
+  <li>the names of your accounts and categories</li>
+  <li>the drafts Chat made that you have not saved or discarded yet</li>
+  <li>today's date, and your key</li>
+</ul>
+<p>If you ask Chat to change a receipt's drafts in a way that needs the photo,
+such as splitting it by item, that photo is sent once more.</p>
+<p><strong>Never sent:</strong> your balances, your budgets and the transactions
+you have saved. Long numbers you type, such as card and account numbers, are
+hidden before the message leaves your device. Clengan cannot hide anything
+inside a photo, so cover or crop card numbers first. Photos are redrawn before
+they are sent, which leaves out details such as where they were taken.</p>
+<p>Anthropic says it normally deletes this within 30 days and does not use it to
+train its AI by default. It can keep it longer where the law requires, or up to
+two years if its systems flag a message as breaking its usage policy, along with
+safety scores for up to seven. See
+Anthropic's pages on
+<a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">how long it keeps data</a>
+and
+<a href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">training</a>.</p>
+<p>Clengan drops a photo once you save or discard its drafts, or close the app. It
+does not keep your messages. Your key is stored on this device only and is left
+out of exports, but anyone who gets into this browser's data could copy it.
+Removing the key in Settings erases it and turns Chat off.</p>
 
 <h2>Exporting to Excel</h2>
 <p>The Import &amp; export feature writes a spreadsheet to your device when you ask it to.
 That file is yours and goes only where you send it. Clengan does not upload it
 anywhere, and cannot read it once it has been written.</p>
-<p>Because your data exists only on your device, <strong>an export is the only
-backup that exists.</strong> If you clear the browser's site data, uninstall the
+<p>Because your saved records exist only on your device, <strong>an export is the
+only backup that exists.</strong> If you clear the browser's site data, uninstall the
 app, or lose the device, the records go with it.</p>
 
 <h2>Deleting your data</h2>
 <p>Uninstall the app, or clear site data for it in your browser settings. That
-removes everything immediately and permanently. Nobody needs to be asked,
-because nobody else has a copy.</p>
+removes everything on the device immediately and permanently. If you used Chat,
+what you sent to Anthropic is deleted on their schedule, described above.</p>
 
 <h2>Children</h2>
-<p>Clengan is not directed at children and collects no information from anyone,
-including children.</p>
+<p>Clengan is not directed at children, and its makers collect no information from
+anyone, including children.</p>
 
 <h2>Changes</h2>
 <p>If a future version adds optional accounts or sync, that version will collect
@@ -76,16 +107,12 @@ an email address and store encrypted data on a server, and this page will be
 updated before it ships. The version described here does neither.</p>
 
 <h2>Contact</h2>
-<p>Questions about this policy: <strong>[add your contact email here before
-publishing]</strong></p>
+<p>Ask on
+<a href="https://github.com/sandylatte/clengan/issues">Clengan's GitHub page</a>.
+Everything posted there is public, so leave out anything private.</p>
 
-<div class="note">
-  A note from the repository, not part of the policy: this draft was written by
-  reading the source, and every claim above was checked against it — the app
-  contains no external URLs and no network code beyond fetching its own files.
-  It is a starting point, not legal advice. Read it before you submit it
-  anywhere, and fill in the contact line.
-</div>
+<!-- Written by reading the source; check each claim against chat.js, chatui.js
+     and docs/adr/0001 whenever one of them changes. Not legal advice. -->
 
 </body>
 </html>

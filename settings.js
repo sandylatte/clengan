@@ -32,7 +32,7 @@ function words(section) {
 // its sections stacked. A section left out of every group (a new one) gets a
 // page of its own rather than disappearing.
 const GROUPS = [
-  { key: 'money', title: 'Money', sections: ['accounts', 'categories', 'recurring'] },
+  { key: 'money', title: 'Money', sections: ['accounts', 'categories', 'recurring', 'chat'] },
   { key: 'budget', title: 'Budget', sections: ['split', 'funds'] },
   { key: 'look', title: 'Privacy & look', short: 'Privacy', sections: ['appearance', 'pin'] },
   { key: 'data', title: 'Data', sections: ['io', 'planner', 'sample'] },

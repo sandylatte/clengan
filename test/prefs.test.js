@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SETTINGS, EXPORT_KEYS, DEVICE_KEYS, repairSetting, readSetting } from '../prefs.js';
+import { SETTINGS, EXPORT_KEYS, DEVICE_KEYS, CHAT_DRAFTS_KEY, repairSetting, readSetting } from '../prefs.js';
 import { DEFAULT_SPLIT, MONTH_PLANS_KEY, CATEGORY_LIMITS_KEY } from '../budget.js';
 import { LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY } from '../backup.js';
 
 test('export carries the ledger settings and never a device one', () => {
   assert.deepEqual(EXPORT_KEYS, ['split', 'default-account', MONTH_PLANS_KEY, CATEGORY_LIMITS_KEY]);
-  assert.deepEqual([...DEVICE_KEYS], [LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY]);
+  assert.deepEqual([...DEVICE_KEYS], [LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY, CHAT_DRAFTS_KEY]);
 });
 
 test('a non-object month plan map reads as empty, wherever it is read', () => {
@@ -30,4 +30,10 @@ test('readSetting asks the store with the fallback and repairs the answer', asyn
 
 test('an unknown key is a programming error, not a silent undefined', () => {
   assert.throws(() => repairSetting('nope', 1), /unknown setting/);
+});
+
+test('unreadable chat drafts are dropped without losing the readable ones', () => {
+  const good = { id: 'a', guess: [] };
+  assert.deepEqual(repairSetting(CHAT_DRAFTS_KEY, [good, null, 'x', { id: 'b' }]), [good]);
+  assert.deepEqual(repairSetting(CHAT_DRAFTS_KEY, 'oops'), []);
 });

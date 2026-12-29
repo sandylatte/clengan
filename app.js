@@ -37,6 +37,7 @@ import {
   confirmDialog, alertDialog, pickColour, promptDialog, monthPlanDialog, limitsDialog, recurringTypesDialog,
 } from './dialog.js';
 import { initSyncUi } from './syncui.js';
+import { initChat } from './chatui.js';
 import {
   LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY, SNOOZE_DAYS, backupReminder, backupAgeText, requestPersistence,
 } from './backup.js';
@@ -164,6 +165,59 @@ const status = document.getElementById('add-status');
 // and any other message clears it so a refresh cannot paint over that one.
 let lastSaved = null;
 
+// Chat, once started (chatui.js), and the draft of its that the form holds.
+let chat = null;
+let editing = null;
+const backToChat = document.getElementById('add-back');
+
+function showForm(on) {
+  document.getElementById('chat').hidden = on;
+  form.hidden = !on;
+  backToChat.hidden = !on || !chat?.active();
+  if (!on) editing = null;
+}
+
+// The form takes a draft whole, kind included, because reading a top-up as
+// spending is exactly the kind of mistake it has to be able to put right.
+function editDraft(draft) {
+  editing = draft;
+  form.reset();
+  form.querySelector(`input[name="kind"][value="${draft.kind}"]`).checked = true;
+  syncKind();
+  document.getElementById('add-amount').value = draft.amount === null ? '' : groupDigits(String(draft.amount));
+  document.getElementById('add-name').value = draft.name;
+  document.getElementById('add-category').value = draft.category;
+  document.getElementById('add-bucket').value = draft.type;
+  document.getElementById('add-note').value = draft.note;
+  document.getElementById('add-account').value = draft.account;
+  document.getElementById('add-to').value = draft.to_account;
+  addDate.set(draft.date);
+  lastSaved = null;
+  status.textContent = '';
+  showForm(true);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+// What the form says now, as the draft. A field that was changed by hand is no
+// longer a guess.
+function draftInForm() {
+  const value = (id) => document.getElementById(id).value;
+  const cents = rupiahToCents(value('add-amount'));
+  const next = {
+    ...editing, kind: selectedKind(), amount: cents > 0 ? cents / 100 : null, name: value('add-name').trim(),
+    category: value('add-category'), type: value('add-bucket'), note: value('add-note'),
+    account: value('add-account'), to_account: value('add-to'), date: value('add-date'),
+  };
+  if (next.kind === 'transfer') next.category = ''; else next.to_account = '';
+  return { ...next, guess: editing.guess.filter((field) => next[field] === editing[field]) };
+}
+
+backToChat.addEventListener('click', () => {
+  // Kept as edited: leaving the form is not a way to lose what was typed.
+  if (editing) chat.replace(draftInForm());
+  showForm(false);
+});
+
 function addWarning(message) {
   lastSaved = null;
   status.className = 'budget-note__warning';
@@ -229,6 +283,7 @@ function syncCategoryOptions() {
 async function fillPickers() {
   const [accounts, txns] = await Promise.all([db.allAccounts(), db.allTransactions()]);
   const names = sortByPosition(accounts).map((a) => a.name);
+  state.accounts = names;
   state.usedCategories = [...new Set(txns.map((t) => t.category).filter(Boolean))];
   const addAccount = document.getElementById('add-account');
   fillSelect(addAccount, names, 'Choose an account');
@@ -332,15 +387,33 @@ form.addEventListener('submit', async (event) => {
       return;
     }
 
+    // A chat draft is saved under its own ids, so it can only land once.
+    const ids = editing ? { id: editing.id, toId: editing.toId } : {};
     try {
       if (kind === 'transfer') {
         const to = document.getElementById('add-to').value.trim();
-        await db.addTransfer({ date, from: account, to, amount: draft.amount, name, note });
+        await db.addTransfer({ ...ids, date, from: account, to, amount: draft.amount, name, note });
       } else {
-        await db.addFlow({ date, account, amount: draft.amount, name, category, bucket: draft.bucket, note });
+        await db.addFlow({ ...ids, date, account, amount: draft.amount, name, category, bucket: draft.bucket, note });
       }
     } catch (error) {
+      if (editing && error?.name === 'ConstraintError') {
+        const { id } = editing;
+        showForm(false);
+        await chat.drop({ id }, 'That one was already saved. Check List.');
+        return;
+      }
       addWarning(saveFailure('This could not be saved.', error));
+      return;
+    }
+
+    if (editing) {
+      const saved = draftInForm();
+      form.reset();
+      addDate.set(toISO(new Date()));
+      syncKind();
+      showForm(false);
+      await chat.finish(saved);
       return;
     }
 
@@ -349,7 +422,7 @@ form.addEventListener('submit', async (event) => {
     // snapping back to today made every backdated row a second tap.
     addDate.set(date);
     syncKind();
-    lastSaved = kind === 'expense' && category ? { category, month: date.slice(0, 7) } : null;
+    lastSaved = kind === 'expense' && category ? { category, month: date.slice(0, 7), line: status, said: 'Saved.' } : null;
     status.className = 'is-ok';
     status.textContent = 'Saved.';
     freshen(status);
@@ -366,11 +439,11 @@ form.addEventListener('submit', async (event) => {
 // September's limit.
 function paintSaved() {
   if (!lastSaved) return;
-  const { category, month } = lastSaved;
+  const { category, month, line: status, said } = lastSaved;
   const { valid } = splitValid(state.txns);
   const row = limitTotals(valid, state.limits, month).find((r) => r.category === category);
   if (!row) {
-    status.textContent = 'Saved.';
+    status.textContent = said;
     return;
   }
   const over = row.remaining < 0;
@@ -381,7 +454,7 @@ function paintSaved() {
   // Red only once over, as on the Budget card; "left" keeps the line's tone.
   if (over) line.className = 'budget-note__warning';
   line.textContent = `${formatIDR(Math.abs(row.remaining))} ${over ? 'over' : 'left of'} ${whose}.`;
-  status.replaceChildren('Saved. ', line);
+  status.replaceChildren(`${said} `, line);
 }
 
 // Every figure the app DISPLAYS goes through these two. Masked, a figure
@@ -469,7 +542,7 @@ const state = {
   // asked right now, not a setting. Reopening the app to yesterday's query
   // and an apparently half-empty list is the failure this avoids.
   query: '',
-  txns: [],
+  txns: [], accounts: [],
   categories: [], usedCategories: [], funds: [], split: DEFAULT_SPLIT, defaultAccount: '',
   // Chart-only. The month above is global; these narrow the spending chart
   // without touching the budget, which is always the whole month's income.
@@ -1685,6 +1758,7 @@ async function refresh() {
   // fetch rows that have not changed since the previous letter.
   state.txns = txns;
   renderList(txns);
+  chat?.paint();
   paintSaved();
   renderBackupState(txns);
 
@@ -2821,6 +2895,32 @@ const addDate = attachCalendar({
 addDate.set(toISO(new Date()));
 syncKind();
 await refresh();
+chat = await initChat({
+  data: () => ({
+    accounts: state.accounts,
+    categories: sortByPosition(state.categories),
+    txns: state.txns,
+    defaultAccount: state.defaultAccount,
+  }),
+  today: () => toISO(new Date()),
+  // A transfer is money moved, not spent or earned, so it carries no sign.
+  plain: (cents, kind) => (kind === 'transfer' ? plainIDR(cents) : plainAmount(cents)),
+  masked: (cents, kind) => (kind === 'transfer' ? formatIDR(cents) : formatAmount(cents)),
+  dayName: (iso) => (iso === toISO(new Date()) ? 'today' : formatDate(fromISO(iso))),
+  edit: editDraft,
+  byHand: () => showForm(true),
+  failure: (error) => saveFailure('This could not be saved.', error),
+  saved: (draft) => {
+    lastSaved = draft.kind === 'expense' && draft.category
+      ? { category: draft.category, month: draft.date.slice(0, 7), line: document.getElementById('chat-status'), said: `Saved ${draft.name || 'it'}.` }
+      : null;
+    return refresh();
+  },
+  spoke: () => { lastSaved = null; },
+  changed: () => { showForm(!chat.active()); chat.paint(); },
+  // Chat is an extra: whatever goes wrong in it, the form still has to open.
+}).catch(() => null);
+showForm(!chat?.active());
 // After the first refresh, so the dialog opens over a painted app rather than
 // over an empty one, and so a failure here cannot stop the app from rendering.
 offerDueRecurring().catch(() => {});

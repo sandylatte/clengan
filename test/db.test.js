@@ -306,3 +306,16 @@ test('signing out forgets the account but keeps when each record was edited', as
   assert.equal(await db.getSyncMeta('token'), null);
   assert.deepEqual(await db.getSyncMeta('edits'), { a: { hash: 'h', at: 5 } });
 });
+
+test('a chat draft saved twice is recorded once', async () => {
+  const db = await freshDb();
+  await db.putAccount('A', 0);
+  await db.putAccount('B', 0);
+  const flow = { id: 'd1', date: '2026-12-29', account: 'A', amount: -500 };
+  const move = { id: 'd2', toId: 'd3', date: '2026-12-29', from: 'A', to: 'B', amount: 700 };
+  await db.addFlow(flow);
+  await db.addTransfer(move);
+  await assert.rejects(db.addFlow(flow), { name: 'ConstraintError' });
+  await assert.rejects(db.addTransfer(move), { name: 'ConstraintError' });
+  assert.deepEqual((await db.allTransactions()).map((r) => [r.id, r.amount]).sort(), [['d1', -500], ['d2', -700], ['d3', 700]]);
+});

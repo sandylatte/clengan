@@ -96,6 +96,17 @@ which is the largest thing in the repo and the least finished.
    balances, categories, funds, settings and rules. Account order is not kept,
    and the PIN and tone are not in the file. Not tried in Safari.
 
+   **Chat, v156 (2026-12-29), committed to master; the owner pushes:**
+   `chat.js` holds the prompt, reply check, number hiding and draft rules;
+   `chatui.js` the Stack screen on Add and the key in Settings > Money. Off
+   without a key. **Checked 2026-12-29:** Haiku 5.5 at medium effort got 64 of
+   64 in three runs (`node test/chat-eval.mjs`, about $0.02 a run; `npm test`
+   skips it). In the pane at phone size, with made-up AI answers: a draft
+   tapped twice or left over from a crash saves once, transfers balance, edit,
+   undo, photo resend, removing the key and both tones work. **Not tried:** a
+   real key in the app, iPhone Safari, and photographs of real paper receipts
+   (the test ones are drawn). `chat-prototype.html` must not ship.
+
 Sync and the Play Store stay on hold by the owner's word.
 
 ## Where the project actually is

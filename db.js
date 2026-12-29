@@ -637,24 +637,26 @@ export function putAccount(name, openingBalance) {
   });
 }
 
+// A chat draft brings its own `id`, so one saved twice (a crash between the
+// save and clearing the draft) fails with a ConstraintError instead of doubling.
+//
 // `bucket` is the row's own answer to fixed-or-flexible and overrides its
 // category's. Null means "no answer here", which sends the row back to the
 // category — the behaviour every row written before this field had.
-export async function addFlow({ date, account, amount, name = '', category = '', bucket = null, note }) {
+export async function addFlow({ id = crypto.randomUUID(), date, account, amount, name = '', category = '', bucket = null, note }) {
   if (!Number.isInteger(amount)) throw new TypeError('amount must be integer cents');
   if (amount === 0) throw new RangeError('amount must not be zero');
   if (bucket !== null && bucket !== 'fixed' && bucket !== 'flexible') {
     throw new RangeError('bucket must be fixed, flexible, or null');
   }
   const accountId = await idForAccount(account);
-  const id = crypto.randomUUID();
   return addRows([{ id, date, account_id: accountId, amount, name, category, bucket, transfer_id: null, note }], id);
 }
 
 // Both rows are written inside one IndexedDB transaction. If either put
 // fails the transaction aborts and neither row lands, so a transfer can
 // never exist as a single orphaned half.
-export async function addTransfer({ date, from, to, amount, name = '', note }) {
+export async function addTransfer({ id: fromId = crypto.randomUUID(), toId = crypto.randomUUID(), date, from, to, amount, name = '', note }) {
   if (!Number.isInteger(amount)) throw new TypeError('amount must be integer cents');
   if (amount <= 0) throw new RangeError('transfer amount must be positive');
   if (from === to) throw new RangeError('cannot transfer to the same account');
@@ -663,8 +665,6 @@ export async function addTransfer({ date, from, to, amount, name = '', note }) {
   // "Bank" are one account, and a transfer from an account to itself is not a
   // transfer, it is two rows that unbalance nothing and mean nothing.
   if (fromAccount === toAccount) throw new RangeError('cannot transfer to the same account');
-  const fromId = crypto.randomUUID();
-  const toId = crypto.randomUUID();
   return addRows([
     { id: fromId, date, account_id: fromAccount, amount: -amount, name, category: TRANSFER_CATEGORY, bucket: null, transfer_id: toId, note },
     { id: toId, date, account_id: toAccount, amount, name, category: TRANSFER_CATEGORY, bucket: null, transfer_id: fromId, note },

@@ -7,6 +7,14 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v156',
+    date: '2026-12-29',
+    notes: [
+      'New: Chat. Write "kopi 25rb gopay" or add a photo of a receipt, and Clengan fills in the drafts for you to check and save. It is off until you add your own Claude AI key in Settings, under Money.',
+      'With chat on, what you write there is sent to Anthropic, the company that makes Claude. Your balances and saved transactions never are. The privacy page says exactly what is sent.',
+    ],
+  },
+  {
     version: 'clengan-v155',
     date: '2026-12-29',
     notes: [

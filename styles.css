@@ -2091,3 +2091,68 @@ label + .hint { margin-top: 0; }
   font-size: 13px;
 }
 #pie .mask { fill: var(--color-subtle); }
+
+/* Chat: the message box, then every unsaved draft as a row of the same list
+   the rest of the app uses. */
+#chat-form { margin-bottom: var(--space-3); }
+.chat__write { display: flex; align-items: flex-end; gap: var(--space-2); }
+textarea {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-input);
+  color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 16px; /* smaller makes iOS Safari zoom the page; see input */
+  resize: none;
+}
+textarea:hover, textarea:focus { border-color: var(--color-border-strong); }
+textarea::placeholder { color: var(--color-subtle); opacity: 1; }
+textarea[readonly] { opacity: 0.6; }
+.chat__camera, button.chat__send, button.chat__save, button.chat__drop {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+}
+.chat__camera {
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-foreground);
+  cursor: pointer;
+}
+.chat__send .tile__icon, .chat__save .tile__icon { stroke: currentColor; }
+.chat__camera:hover { background: var(--color-input); }
+.chat__camera:focus-within { outline: 2px solid var(--color-active); outline-offset: 2px; }
+.chat__photo { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
+.chat__photo[hidden] { display: none; }
+.chat__photo img { width: 44px; height: 60px; object-fit: cover; border-radius: var(--radius-xs); }
+.chat__photo p { flex: 1; margin: 0; font-size: 12px; color: var(--color-subtle); }
+#chat-status { margin: var(--space-2) 0; }
+#chat-status:empty { display: none; }
+#chat-drafts { margin-bottom: var(--space-4); }
+#chat-drafts:empty { display: none; }
+.chat__draft { cursor: default; }
+/* The whole of name, amount and details opens the draft in the form. */
+.chat__open {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chat__line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.chat__line .row__title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.chat__line .amount { font-size: 14px; font-weight: 500; white-space: nowrap; }
+/* A field nobody said and Clengan filled in: the one to look at first. */
+.chat__guess { color: var(--color-foreground); border-bottom: 1px dashed var(--color-subtle); }
+.chat__twice { display: block; margin-top: var(--space-0); font-size: 12px; color: var(--color-foreground); }

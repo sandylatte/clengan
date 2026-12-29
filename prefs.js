@@ -11,6 +11,9 @@ import { LAST_BACKUP_KEY, BACKUP_SNOOZE_KEY } from './backup.js';
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const map = (v) => (isObject(v) ? v : {});
 
+// Chat's unsaved drafts. Not records yet, so they stay on this device.
+export const CHAT_DRAFTS_KEY = 'chat-drafts';
+
 export const SETTINGS = {
   split: { fallback: DEFAULT_SPLIT, repair: (v) => (isObject(v) ? v : DEFAULT_SPLIT) },
   'default-account': { fallback: '', repair: (v) => (typeof v === 'string' ? v : '') },
@@ -18,6 +21,9 @@ export const SETTINGS = {
   [CATEGORY_LIMITS_KEY]: { fallback: {}, repair: map },
   [LAST_BACKUP_KEY]: { fallback: null, device: true },
   [BACKUP_SNOOZE_KEY]: { fallback: null, device: true },
+  [CHAT_DRAFTS_KEY]: {
+    fallback: [], device: true, repair: (v) => (Array.isArray(v) ? v.filter((d) => isObject(d) && d.id && Array.isArray(d.guess)) : []),
+  },
 };
 
 // Named one by one rather than dumped from the store, so a device preference

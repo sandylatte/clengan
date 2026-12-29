@@ -1,6 +1,11 @@
 {
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
-  "devDependencies": { "fake-indexeddb": "6.2.7" }
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "fake-indexeddb": "6.2.7"
+  }
 }
