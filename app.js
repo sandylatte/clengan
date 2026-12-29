@@ -32,9 +32,9 @@ import {
 
 // Set once the Settings rail is built, near the end of this file.
 let settingsNav = null;
-import { dueOccurrences, occurrenceToRow, runStamps } from './recurring.js';
+import { dueOccurrences, needsType, occurrenceToRow, runStamps } from './recurring.js';
 import {
-  confirmDialog, alertDialog, pickColour, promptDialog, monthPlanDialog, limitsDialog,
+  confirmDialog, alertDialog, pickColour, promptDialog, monthPlanDialog, limitsDialog, recurringTypesDialog,
 } from './dialog.js';
 import { initSyncUi } from './syncui.js';
 import {
@@ -2010,23 +2010,23 @@ document.getElementById('fund-form').addEventListener('submit', async (event) =>
 
 const recurringStatus = document.getElementById('recurring-status');
 
-document.getElementById('recurring-kind').addEventListener('change', () => {
+function syncRecurringKind() {
+  const kind = document.getElementById('recurring-kind').value;
+  document.getElementById('recurring-bucket-wrap').hidden = kind !== 'expense';
   fillSelect(
     document.getElementById('recurring-category'),
-    categoryOptions(state.categories, state.usedCategories,
-      document.getElementById('recurring-kind').value),
+    categoryOptions(state.categories, state.usedCategories, kind),
     'No category',
     { optional: true },
   );
-});
+}
+document.getElementById('recurring-kind').addEventListener('change', syncRecurringKind);
 
 document.getElementById('recurring-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = document.getElementById('recurring-name').value.trim();
   const kind = document.getElementById('recurring-kind').value;
-  // No bucket: the row falls back to its category's, the same as a row
-  // typed by hand with the bucket left alone.
-  const draft = draftAmount(kind, document.getElementById('recurring-amount').value);
+  const draft = draftAmount(kind, document.getElementById('recurring-amount').value, document.getElementById('recurring-bucket').value);
   const account = document.getElementById('recurring-account').value;
   const day = Number(document.getElementById('recurring-day').value);
   if (!name) return;
@@ -2049,7 +2049,7 @@ document.getElementById('recurring-form').addEventListener('submit', async (even
       amount: draft.amount,
       account,
       category: document.getElementById('recurring-category').value,
-      bucket: null,
+      bucket: draft.bucket,
       note: '',
       day: Math.min(31, Math.max(1, day)),
       // Never null on a new rule. A null would read as "has never run" and
@@ -2067,6 +2067,7 @@ document.getElementById('recurring-form').addEventListener('submit', async (even
     return;
   }
   event.target.reset();
+  syncRecurringKind();
   recurringStatus.className = 'is-ok';
   recurringStatus.textContent = `Saved. "${name}" is offered from next month.`;
   await refresh();
@@ -2084,7 +2085,8 @@ function renderRecurringList(rules) {
     title.textContent = rule.name;
     const meta = document.createElement('span');
     meta.className = 'row__meta';
-    meta.textContent = [`Day ${rule.day}`, rule.account, rule.category].filter(Boolean).join(' · ');
+    const type = rule.amount < 0 ? BUCKET_LABELS[rule.bucket] ?? 'No type' : '';
+    meta.textContent = [`Day ${rule.day}`, rule.account, rule.category, type].filter(Boolean).join(' · ');
     main.append(title, meta);
 
     const amount = document.createElement('span');
@@ -2120,7 +2122,22 @@ let askedAboutDue = false;
 async function offerDueRecurring() {
   if (askedAboutDue) return;
   askedAboutDue = true;
-  const rules = await db.allRecurring();
+  let rules = await db.allRecurring();
+  const untyped = rules.filter(needsType);
+  if (untyped.length) {
+    const types = await recurringTypesDialog(untyped);
+    try {
+      for (const { rule, bucket } of types ?? []) await db.putRecurring({ ...rule, bucket });
+    } catch (error) {
+      await alertDialog({
+        title: 'Types not saved',
+        body: `You will be asked again next time. The reason given was: ${error.message}`,
+      });
+    }
+    // One left without a Type is not offered below; it is asked about next time.
+    rules = (await db.allRecurring()).filter((rule) => !needsType(rule));
+    if (types) await refresh();
+  }
   // Local, like state.month: toISOString is UTC, a day behind in Jakarta until 7am.
   const due = dueOccurrences(rules, toISO(new Date()));
   if (due.length === 0) return;

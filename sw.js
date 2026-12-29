@@ -5,7 +5,7 @@
 // NAME differs from CACHE — so an unbumped CACHE means every user with the
 // worker already installed keeps being served the OLD shell forever, silently,
 // including any money bug that edit was meant to fix.
-const CACHE = 'clengan-v154';
+const CACHE = 'clengan-v155';
 
 const SHELL = [
   './',
@@ -40,7 +40,6 @@ const SHELL = [
   './manifest.json',
   './vendor/xlsx.full.min.js',
   './vendor/motion.js',
-  './vendor/fira-sans.woff2',
   './vendor/fira-code.woff2',
   './icons/icon-180.png',
   './icons/icon-192.png',

@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Clengan
-description: "A phone-first local-only money tracker, shipped as an installable PWA with no build step. Two user-switchable tones share one token vocabulary: Tone A is carbon and volt, a true-black AMOLED canvas (#000000) carrying a high-chroma green accent (#00EB62); Tone B is peach room, a warm light canvas (#F3CEC2) built from a photographic reference where the frame interior reads brighter than the wall. Type is Fira Sans for UI and Fira Code for every figure, so digits stay in tabular columns. The system is an app UI, not a marketing canvas: the tallest step in the ramp is the amount field at 34px, headings sit at 16px and below, and depth comes from a three-step surface ladder plus hairline borders. Colour carries meaning only — green for income, red for spending, the accent for the primary action and the active tab. Nothing is decorative."
+description: "A phone-first local-only money tracker, shipped as an installable PWA with no build step. Two user-switchable tones share one token vocabulary: Tone A is carbon and volt, a true-black AMOLED canvas (#000000) carrying a high-chroma green accent (#00EB62); Tone B is peach room, a warm light canvas (#F3CEC2) built from a photographic reference where the frame interior reads brighter than the wall. Type is the device's own font for UI and Fira Code for every figure, so digits stay in tabular columns. The system is an app UI, not a marketing canvas: the tallest step in the ramp is the amount field at 34px, headings sit at 16px and below, and depth comes from a three-step surface ladder plus hairline borders. Colour carries meaning only — green for income, red for spending, the accent for the primary action and the active tab. Nothing is decorative."
 
 colors:
   primary: "#00EB62"
@@ -44,13 +44,13 @@ shadows:
 
 typography:
   amount-hero:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 34px
     fontWeight: 300
     lineHeight: 1.2
     letterSpacing: -0.045em
   stat-hero:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 34px
     fontWeight: 300
     lineHeight: 1
@@ -68,13 +68,13 @@ typography:
     lineHeight: 1.2
     letterSpacing: 0
   title-bar:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 16px
     fontWeight: 600
     lineHeight: 1.4
     letterSpacing: -0.01em
   body:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 15px
     fontWeight: 400
     lineHeight: 1.5
@@ -86,49 +86,49 @@ typography:
     lineHeight: 1.4
     letterSpacing: 0
   control:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: 0
   section-heading:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 10px
     fontWeight: 600
     lineHeight: 1.4
     letterSpacing: 0.14em
   supporting:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 12px
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: 0
   row-meta:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 11px
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: 0
   stat-label:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 10px
     fontWeight: 600
     lineHeight: 1.3
     letterSpacing: 0.12em
   field-label:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 11px
     fontWeight: 600
     lineHeight: 1.4
     letterSpacing: 0.08em
   tab-label:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 11px
     fontWeight: 400
     lineHeight: 1.2
     letterSpacing: 0.01em
   column-heading:
-    fontFamily: Fira Sans
+    fontFamily: system-ui
     fontSize: 10px
     fontWeight: 600
     lineHeight: 1.3
@@ -318,10 +318,10 @@ The canvas is `#F3CEC2`. The palette holds one hue family throughout; income gre
 
 ### Families
 
-- **Fira Sans** — self-hosted variable WOFF2 at `vendor/fira-sans.woff2`, weight range 300–700. Every piece of UI text.
+- **The device's own font** (`system-ui`) — every piece of UI text. Fira Sans was meant to be here until v155, but the vendored file was the Cyrillic subset, so the app had always been seen in the system font. The owner chose to keep it.
 - **Fira Code** — self-hosted variable WOFF2 at `vendor/fira-code.woff2`, weight range 400–700. Every figure, always with `font-variant-numeric: tabular-nums`.
 
-Both are in the service worker shell, so the app renders in its own type offline. Neither loads from a CDN.
+Fira Code is in the service worker shell, so figures keep their type offline. Nothing loads from a CDN.
 
 ### Ramp
 
@@ -447,7 +447,7 @@ Three durations, and every animation uses one of them.
 
 **`card`** — `{colors.muted}` on canvas, 1px `{colors.border}`, `{rounded.lg}` 16px, 24px padding. Cards are never nested.
 
-**`amount-input`** — The Add form's first field and the tallest control in the app: `min-height: 60px`, 34px Fira Sans at weight 300, right-aligned. `inputmode="numeric"` so phones open the number pad.
+**`amount-input`** — The Add form's first field and the tallest control in the app: `min-height: 60px`, 34px in the UI font at weight 300, right-aligned. `inputmode="numeric"` so phones open the number pad.
 
 **`segmented-option`** — The expense / income / transfer radio group, rendered as three labels. The checked one uses `:has(input:checked)` to take the primary fill plus `--shadow-primary`. The radio inputs are invisible (still focusable); keyboard focus outlines the label.
 

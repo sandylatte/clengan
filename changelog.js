@@ -7,6 +7,14 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v155',
+    date: '2026-12-29',
+    notes: [
+      'Recurring expenses now have a Type, Fixed or Flexible, so they count against the right budget. Before this they counted against neither.',
+      'If you already have recurring expenses, Clengan asks for their Type when it opens. Entries already in your List are not changed: open one there to set its Type.',
+    ],
+  },
+  {
     version: 'clengan-v154',
     date: '2026-12-23',
     notes: [

@@ -418,3 +418,51 @@ export function limitsDialog({ monthLabel, rows, toCents, group }) {
     dialog.querySelector('.dialog__cancel').focus();
   });
 }
+
+// Fixed or Flexible for each recurring expense that has neither. Nothing is
+// chosen for the user, and Save waits until every rule has an answer. Resolves
+// to [{ rule, bucket }], or to undefined when dismissed.
+let typesNode = null;
+
+export function recurringTypesDialog(rules) {
+  if (!typesNode) {
+    typesNode = document.createElement('dialog');
+    typesNode.className = 'dialog dialog--editor';
+    typesNode.innerHTML = `
+      <h2 class="dialog__title">Choose a type for your recurring expenses</h2>
+      <p class="dialog__body">Without one, they count against neither your Fixed nor your Flexible budget. Entries already in your List stay as they are, and you can edit them there. Until you choose, these are not offered when they are due.</p>
+      <div class="limits__fields"></div>
+      <div class="dialog__actions">
+        <button type="button" class="dialog__cancel">Ask me later</button>
+        <button type="button" class="dialog__confirm primary">Save</button>
+      </div>`;
+    appendNamed(typesNode);
+  }
+  const dialog = typesNode;
+  const save = dialog.querySelector('.dialog__confirm');
+  const fields = rules.map((rule, i) => {
+    const row = document.createElement('div');
+    row.className = 'limits__row';
+    const label = document.createElement('label');
+    label.htmlFor = `type-${i}`;
+    label.textContent = rule.name;
+    const select = document.createElement('select');
+    select.id = `type-${i}`;
+    select.append(new Option('Choose', ''), new Option('Fixed', 'fixed'), new Option('Flexible', 'flexible'));
+    select.addEventListener('change', () => { save.disabled = fields.some((field) => !field.select.value); });
+    row.append(label, select);
+    return { rule, select, row };
+  });
+  save.disabled = true;
+  dialog.querySelector('.limits__fields').replaceChildren(...fields.map(({ row }) => row));
+
+  return new Promise((resolve) => {
+    const finish = (value) => { dialog.close(); resolve(value); };
+    save.onclick = () => finish(fields.map(({ rule, select }) => ({ rule, bucket: select.value })));
+    dialog.querySelector('.dialog__cancel').onclick = () => finish(undefined);
+    dialog.oncancel = () => finish(undefined);
+    dialog.onclick = (event) => { if (event.target === dialog) finish(undefined); };
+    dialog.showModal();
+    dialog.querySelector('.dialog__cancel').focus();
+  });
+}

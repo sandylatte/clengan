@@ -73,6 +73,11 @@ export function runStamps(due) {
   return [...stamps];
 }
 
+// An expense with no Type counts against neither budget, so a rule like that is
+// asked about before it files anything. Rules saved before v155 had none.
+export const needsType = (rule) => rule.active !== false && rule.amount < 0
+  && rule.bucket !== 'fixed' && rule.bucket !== 'flexible';
+
 // The row a due occurrence becomes. The note carries the rule's own note, not
 // a marker: a row filed from a rule is an ordinary transaction once it exists,
 // editable and deletable like any other, and tying it back to a rule would

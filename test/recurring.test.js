@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dueOccurrences, occurrenceDate, nextMonth, occurrenceToRow, runStamps,
+  dueOccurrences, occurrenceDate, nextMonth, occurrenceToRow, runStamps, needsType,
 } from '../recurring.js';
 
 const rule = (over = {}) => ({
@@ -85,6 +85,15 @@ test('each rule is stamped separately', () => {
     rule({ id: 'netflix', day: 2, last_run: '2026-07' }),
   ], '2026-09-03');
   assert.deepEqual(runStamps(due).sort(), [['netflix', '2026-09'], ['rent', '2026-08']]);
+});
+
+test('only an active expense with no Type is asked about', () => {
+  assert.equal(needsType(rule({ bucket: null })), true);
+  assert.equal(needsType(rule({ bucket: undefined })), true);
+  assert.equal(needsType(rule({ bucket: 'fixed' })), false);
+  assert.equal(needsType(rule({ bucket: 'flexible' })), false);
+  assert.equal(needsType(rule({ bucket: null, amount: 100 })), false);
+  assert.equal(needsType(rule({ bucket: null, active: false })), false);
 });
 
 test('a due occurrence becomes an ordinary transaction row', () => {

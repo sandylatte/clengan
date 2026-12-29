@@ -48,6 +48,54 @@ which is the largest thing in the repo and the least finished.
    twice). Seen but not picked: privacy eyes + PIN as one module; one data
    read per `refresh()`.
 
+6. **Chat input and automatic capture, being designed (2026-12-29).** Nothing
+   built. Terms are in [GLOSSARY.md](GLOSSARY.md), the lasting decisions in
+   [docs/adr](docs/adr). The owner also agreed: for the owner only at first,
+   everyone else keeps the app as it is; Chat becomes the main Add screen with
+   the form behind "Fill in by hand"; the first version only records; chat is
+   built first, capture second. Round 2 agreed: Haiku 5.5, tested on made-up
+   Indonesian messages and receipts before anything else, Sonnet 5.6 if it
+   misreads them; a missing account or date uses the default account and today
+   and is marked as a guess; a missing amount is asked for; no new accounts or
+   categories are created; a receipt is one draft for its total unless asked to
+   split; a top-up between two of the owner's own accounts is a transfer.
+   The owner is on iOS 27 and opens Clengan **in Safari**, which deletes a
+   site's storage after 7 days without a visit; home-screen apps are exempt but
+   hold separate records (webkit.org/tracking-prevention). Back up before any
+   move. Round 3 agreed: the owner moves to the home screen first, keeping the
+   Safari copy until the totals match; a Shortcut on the phone saves bank
+   notifications to a file and one tap in Clengan brings them in, with no
+   server and no email access; that Shortcut is tried on the phone for a few
+   days before anything is built on it; Clengan reads bank messages by fixed
+   rules, never the AI; one-time codes are kept out by the Shortcut and
+   rejected again by Clengan; a possible duplicate is marked, never removed; a
+   draft is corrected by tapping it or typing, which sends that draft back to
+   the AI; a clickable mock-up comes before the build. iOS 27 Shortcuts can
+   react to a notification, but only third-party guides say its text is passed
+   on.
+
+   Round 4 agreed: the Stack layout (message box on top, every unsaved draft in
+   one list below); a draft takes the Type last used for its category, or
+   Flexible, worked out on the phone and shown on the draft; chat marks "maybe
+   already recorded" too; drafts from this visit show their amounts, older ones
+   follow the eye and PIN; the model is tested with made-up messages before the
+   screen is built. **Where it stands:** `chat-prototype.html` (uncommitted,
+   throwaway, never ship) holds the layouts, Stack is `#b`. The Shortcut test and
+   the home-screen move are with the owner; a developer-forum report says the
+   trigger can skip notifications, so count what arrives against the bank's own
+   list. When hiding long numbers in a message, do not swallow the amount after
+   one ("1234567890123 20rb").
+
+7. **v155 (2026-12-29).** Recurring expenses were saved with no Type and counted
+   against neither budget. The form now has one, and rules without one are asked
+   about at launch and not offered as due until answered; rows already filed
+   are untouched. `vendor/fira-sans.woff2` was the Cyrillic subset (its only
+   Latin letter was "A"), so it is gone and the UI uses the device's font.
+   v154's sync changes ship with it. **Checked the same day:** an Excel backup
+   restored onto an empty copy in the pane brought back all 241 rows,
+   balances, categories, funds, settings and rules. Account order is not kept,
+   and the PIN and tone are not in the file. Not tried in Safari.
+
 Sync and the Play Store stay on hold by the owner's word.
 
 ## Where the project actually is
