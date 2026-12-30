@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  categoriesToSheetData, sheetDataToCategories,
+  rowsToSheetData, categoriesToSheetData, sheetDataToCategories,
   fundsToSheetData, sheetDataToFunds,
   settingsToSheetData, sheetDataToSettings,
   recurringToSheetData, sheetDataToRecurring,
@@ -82,4 +82,13 @@ test('a rule with a malformed last_run stops the import', () => {
 test('a blank active cell leaves the rule running', () => {
   const [back] = sheetDataToRecurring([{ id: 'a', amount: '1', day: '5', active: '' }]);
   assert.equal(back.active, true);
+});
+
+// Same rule for backups: v150 to v156 write and read exactly these columns.
+test('a backup keeps the columns older versions read', () => {
+  const columns = (rows) => Object.keys(rows[0]);
+  assert.deepEqual(columns(rowsToSheetData([{ id: 'a', date: '2026-12-30', account: 'Cash', amount: -100 }])),
+    ['id', 'date', 'account', 'amount', 'name', 'category', 'bucket', 'transfer_id', 'note']);
+  assert.deepEqual(columns(recurringToSheetData([{ id: 'r', amount: -100, day: 1 }])),
+    ['id', 'name', 'amount', 'account', 'category', 'bucket', 'day', 'last_run', 'active', 'note']);
 });

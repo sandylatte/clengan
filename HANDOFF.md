@@ -1,6 +1,6 @@
 # Handoff
 
-Written 4 November 2026, updated 22 December (v153). v153 is pushed. Check the live `sw.js` and the App version tile
+Written 4 November 2026, updated 30 December (v158). Check the live `sw.js` and the App version tile
 on a phone before telling anyone a change is on their device.
 
 Read [README.md](README.md) for how to run it, [DESIGN.md](DESIGN.md) for the
@@ -36,17 +36,20 @@ which is the largest thing in the repo and the least finished.
    `updateTransaction` get tests. The owner picked recurring first (v146–v147);
 
 5. **Architecture review, 2026-11-30**: the owner approved three, in this
-   order. (a) **done, v150**: imports file in one transaction. (b) **next**:
+   order. (a) **done, v150**: imports file in one transaction. (b) **done, v151**:
    one `draftToRow` rule for the Add form (app.js ~328), the edit dialog
    (editor.js ~136) and the recurring form (app.js ~2062); they each sign the
    amount and pick a bucket their own way with different messages. **It also
    fixes a real bug**: a new rule's `last_run` uses `toISOString()` (UTC,
    app.js ~2100), so one saved before 7am Jakarta on the 1st is stamped last
-   month and is due at once. (c) a pure `listModel` beside `dashboardModel`
+   month and is due at once. (c) **built 2026-12-29 on
+   branch `list-model`, ships in v158**: a pure `listModel` beside `dashboardModel`
    for the List view's filter, transfer folding, empty states and label
    (`renderList` ~597; the label repeats `netLabel`, `MONTH_ABBR` is defined
    twice). Seen but not picked: privacy eyes + PIN as one module; one data
    read per `refresh()`.
+   For (c), 567 mixes of month, period, search and filters on sample data drew
+   the same rows, totals and messages before and after.
 
 6. **Chat input and automatic capture, being designed (2026-12-29).** Nothing
    built. Terms are in [GLOSSARY.md](GLOSSARY.md), the lasting decisions in
@@ -96,7 +99,7 @@ which is the largest thing in the repo and the least finished.
    balances, categories, funds, settings and rules. Account order is not kept,
    and the PIN and tone are not in the file. Not tried in Safari.
 
-   **Chat, v156 (2026-12-29), committed to master; the owner pushes:**
+   **Chat, v156 (2026-12-29), live; the site matched the commit:**
    `chat.js` holds the prompt, reply check, number hiding and draft rules;
    `chatui.js` the Stack screen on Add and the key in Settings > Money. Off
    without a key. **Checked 2026-12-29:** Haiku 5.5 at medium effort got 64 of
@@ -105,7 +108,36 @@ which is the largest thing in the repo and the least finished.
    tapped twice or left over from a crash saves once, transfers balance, edit,
    undo, photo resend, removing the key and both tones work. **Not tried:** a
    real key in the app, iPhone Safari, and photographs of real paper receipts
-   (the test ones are drawn). `chat-prototype.html` must not ship.
+   (the test ones are drawn). `chat-prototype.html` must not ship. The server
+   tests (34) and the sync integration run (14) pass on it. The owner enters
+   the key in the home-screen copy, after the move: Safari's copy is separate.
+
+8. **Stay backward compatible until the owner says they are confident**
+   (owner's word, 2026-12-30). No raised `DB_VERSION`, no renamed or removed
+   stored fields or backup columns, new fields optional, and the Add form stays
+   beside Chat. Two tests pin the version and the columns. **Checked that day:**
+   v150, v153 and v155 each shared one database with v156 and with the
+   `list-model` branch, and backups restored in both directions; in Chrome,
+   v153 updated to v156, went back to v155 and v153, then forward, with every
+   row, the List and the Summary identical. Not tried in iPhone Safari. To go
+   back for real, publish the older version's files. One thing behaves
+   differently since v155: a recurring expense with no Type is not offered when
+   due until its Type is chosen.
+
+9. **v158, built on `list-model` and approved for release 2026-12-30.**
+   The owner chose Spotlight, the third phone design. Chat sits after Add when
+   there is a key or an unsaved draft. This replaces the rejected Form / Chat
+   switch in the unpublished v157. Add is the usual form. Chat shows the newest
+   draft in full above compact older drafts. Tap any draft to edit. Leaving
+   keeps edits in Chat and restores the previous hand entry in Add, so a
+   draft cannot be saved again as a manual entry. A double tap on Save or
+   Discard no longer acts on the next draft. Keep the earlier `listModel` and
+   format tests. Database version 9 and backup columns are unchanged.
+   All 425 tests passed. Chromium with sample data and simulated AI replies
+   passed the v156 update, v155 rollback and return to v158. Both themes
+   checked at 320, 375, 390, 768 and 1440 px. Backup exchanges passed against
+   v150, v153, v155 and v156. Still untested on iPhone Safari, with a live
+   AI key or with real receipts.
 
 Sync and the Play Store stay on hold by the owner's word.
 

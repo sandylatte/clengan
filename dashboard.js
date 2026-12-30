@@ -1,10 +1,11 @@
 import {
   monthlyTotals, periodTotals, periodBuckets, fundsByYear, limitTotals,
   spendingBreakdown, chartSlices, accountBalances, netTrend, lastSixMonths,
+  filterMonth, filterRows, searchTransactions, groupByDay, rowsNet,
 } from './rollup.js';
 import { allocateFunds, sortByPosition } from './budget.js';
 
-const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // The one place a row's amount is judged readable. Every figure is built from
 // `valid`; the List still shows every row so a bad one can be found and fixed.
@@ -67,5 +68,58 @@ export function dashboardModel(txns, {
     balances,
     balanceTotal: balances.reduce((sum, b) => sum + b.balance, 0),
     trend: netTrend(valid, lastSixMonths(month)),
+  };
+}
+
+const LIST_EMPTY = { month: 'Nothing recorded this month', year: 'Nothing recorded this year', all: 'Nothing recorded yet' };
+const NOMATCH_SEARCH = 'Search covers every month, and looks at the name, category, account and note.';
+
+function inPeriod(txns, period, month) {
+  if (period === 'all') return txns;
+  if (period === 'year') return txns.filter((t) => t.date.startsWith(month.slice(0, 4)));
+  return filterMonth(txns, month);
+}
+
+// What the List shows and says, from the same rows. Pure, like dashboardModel.
+// `empty` and `noMatch` are the message to show, or null.
+export function listModel(txns, { period, month, query = '', filter = {} }) {
+  const searching = query.trim().length > 0;
+  const filtering = Boolean(filter.category || filter.account);
+  const spansMonths = searching || period === 'all';
+  // Filters narrow whatever else is chosen: the period, or a search across
+  // every month.
+  const rows = filterRows(searching ? searchTransactions(txns, query) : inPeriod(txns, period, month), filter);
+
+  // A transfer whose two halves are both listed reads as one row, drawn from
+  // its outgoing half. Storage keeps both; a filter that lists one account
+  // still shows that account's half on its own, signed.
+  const listed = new Map(rows.map((t) => [t.id, t]));
+  const days = groupByDay(rows).map((day) => ({
+    date: day.date,
+    net: day.net,
+    items: day.rows
+      .map((txn) => ({ txn, partner: (txn.transfer_id && listed.get(txn.transfer_id)) || null }))
+      .filter(({ txn, partner }) => !(partner && txn.amount > 0)),
+  }));
+
+  let empty = null;
+  let noMatch = null;
+  if (!rows.length) {
+    if (searching) noMatch = `${NOMATCH_SEARCH}${filtering ? ' The filters above narrow it further.' : ''}`;
+    else if (filtering) noMatch = 'Nothing in this period matches the filters above.';
+    else empty = LIST_EMPTY[period];
+  }
+
+  return {
+    days,
+    // The net of exactly what is listed, so it answers for the search and the
+    // filters as well as the period.
+    net: rowsNet(rows),
+    label: searching || filtering
+      ? 'Listed'
+      : { month: MONTH_ABBR[Number(month.slice(5, 7)) - 1], year: month.slice(0, 4), all: 'All time' }[period],
+    spansMonths,
+    empty,
+    noMatch,
   };
 }

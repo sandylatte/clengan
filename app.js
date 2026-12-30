@@ -2,10 +2,7 @@ import * as db from './db.js';
 import {
   formatIDR as plainIDR, formatAmount as plainAmount, groupDigits, rupiahToCents, centsToRupiahDigits,
 } from './money.js';
-import {
-  filterMonth, monthlyTotals, groupByDay, searchTransactions,
-  filterRows, rowCategory, rowsNet, limitTotals,
-} from './rollup.js';
+import { monthlyTotals, rowCategory, limitTotals } from './rollup.js';
 import {
   BUCKETS, CATEGORY_KINDS, CATEGORY_COLOURS, DEFAULT_SPLIT, validateSplit,
   splitBalance, categoryOptions, sortByPosition, normaliseColour, moveTo, UNCATEGORISED,
@@ -18,7 +15,7 @@ import { editTransaction } from './editor.js';
 import { exportXlsx, importXlsx, importPlanner } from './xlsx-io.js';
 import { attachCalendar, toISO, fromISO, formatDate } from './calendar.js';
 import { RELEASES } from './changelog.js';
-import { dashboardModel, splitValid } from './dashboard.js';
+import { dashboardModel, listModel, splitValid, MONTH_ABBR } from './dashboard.js';
 import { draftAmount, localMonth } from './entry.js';
 import { SETTINGS, readSetting, EXPORT_KEYS } from './prefs.js';
 
@@ -61,10 +58,15 @@ let enteringTimer = 0;
 // right along the bar arrives from the right, and going back arrives from the
 // left — which is the whole reason this array exists rather than being
 // implied by the DOM.
-const VIEW_ORDER = ['add', 'list', 'summary', 'settings'];
+const VIEW_ORDER = ['add', 'chat', 'list', 'summary', 'settings'];
 
 function showView(name) {
   if (name === currentView) return;
+  if (editing) {
+    if (submitting) return;
+    chat.replace(draftInForm());
+    leaveDraft();
+  }
   const back = VIEW_ORDER.indexOf(name) < VIEW_ORDER.indexOf(currentView);
   scrollPositions.set(currentView, window.scrollY);
   currentView = name;
@@ -168,23 +170,51 @@ let lastSaved = null;
 // Chat, once started (chatui.js), and the draft of its that the form holds.
 let chat = null;
 let editing = null;
-const backToChat = document.getElementById('add-back');
+const chatTab = tabbar.querySelector('[data-view="chat"]');
+const draftActions = document.getElementById('draft-actions');
+let manualEntry = null;
 
-function showForm(on) {
-  document.getElementById('chat').hidden = on;
-  form.hidden = !on;
-  backToChat.hidden = !on || !chat?.active();
-  if (!on) editing = null;
+function showChatTab(active) {
+  if (active === !chatTab.hidden) return;
+  chatTab.hidden = !active;
+  // When the last keyless draft leaves, keep its confirmation or Undo reachable.
+  const message = document.getElementById('chat-status');
+  if (!active && currentView === 'chat') {
+    form.before(message);
+    scrollPositions.delete('add');
+    showView('add');
+  } else if (active) {
+    document.getElementById('chat-form').after(message);
+  }
+  moveTabMarker(tabbar.querySelector('[aria-current="page"]'));
 }
 
-// The form takes a draft whole, kind included, because reading a top-up as
-// spending is exactly the kind of mistake it has to be able to put right.
+function leaveDraft() {
+  editing = null;
+  draftActions.hidden = true;
+  status.textContent = '';
+  // Never leave the draft in Add where it could be saved again with a new id.
+  fillForm(manualEntry);
+  manualEntry = null;
+}
+
 function editDraft(draft) {
+  if (submitting) return;
+  manualEntry = formValues();
+  showView('add');
   editing = draft;
+  draftActions.hidden = false;
+  fillForm({ ...draft, amount: draft.amount === null ? '' : groupDigits(String(draft.amount)) });
+  lastSaved = null;
+  status.textContent = '';
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function fillForm(draft) {
   form.reset();
   form.querySelector(`input[name="kind"][value="${draft.kind}"]`).checked = true;
   syncKind();
-  document.getElementById('add-amount').value = draft.amount === null ? '' : groupDigits(String(draft.amount));
+  document.getElementById('add-amount').value = draft.amount;
   document.getElementById('add-name').value = draft.name;
   document.getElementById('add-category').value = draft.category;
   document.getElementById('add-bucket').value = draft.type;
@@ -192,30 +222,34 @@ function editDraft(draft) {
   document.getElementById('add-account').value = draft.account;
   document.getElementById('add-to').value = draft.to_account;
   addDate.set(draft.date);
-  lastSaved = null;
-  status.textContent = '';
-  showForm(true);
-  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
-// What the form says now, as the draft. A field that was changed by hand is no
-// longer a guess.
-function draftInForm() {
+function formValues() {
   const value = (id) => document.getElementById(id).value;
-  const cents = rupiahToCents(value('add-amount'));
-  const next = {
-    ...editing, kind: selectedKind(), amount: cents > 0 ? cents / 100 : null, name: value('add-name').trim(),
+  return {
+    kind: selectedKind(), amount: value('add-amount'), name: value('add-name'),
     category: value('add-category'), type: value('add-bucket'), note: value('add-note'),
     account: value('add-account'), to_account: value('add-to'), date: value('add-date'),
   };
+}
+
+// A field changed by hand is no longer a guess.
+function draftInForm() {
+  const next = { ...editing, ...formValues() };
+  next.name = next.name.trim();
+  const cents = rupiahToCents(next.amount);
+  next.amount = cents > 0 ? cents / 100 : null;
   if (next.kind === 'transfer') next.category = ''; else next.to_account = '';
   return { ...next, guess: editing.guess.filter((field) => next[field] === editing[field]) };
 }
 
-backToChat.addEventListener('click', () => {
-  // Kept as edited: leaving the form is not a way to lose what was typed.
-  if (editing) chat.replace(draftInForm());
-  showForm(false);
+document.getElementById('draft-back').addEventListener('click', () => showView('chat'));
+document.getElementById('draft-discard').addEventListener('click', () => {
+  if (submitting) return;
+  const draft = draftInForm();
+  leaveDraft();
+  showView('chat');
+  chat.discard(draft);
 });
 
 function addWarning(message) {
@@ -399,7 +433,8 @@ form.addEventListener('submit', async (event) => {
     } catch (error) {
       if (editing && error?.name === 'ConstraintError') {
         const { id } = editing;
-        showForm(false);
+        leaveDraft();
+        showView('chat');
         await chat.drop({ id }, 'That one was already saved. Check List.');
         return;
       }
@@ -409,10 +444,8 @@ form.addEventListener('submit', async (event) => {
 
     if (editing) {
       const saved = draftInForm();
-      form.reset();
-      addDate.set(toISO(new Date()));
-      syncKind();
-      showForm(false);
+      leaveDraft();
+      showView('chat');
       await chat.finish(saved);
       return;
     }
@@ -619,8 +652,6 @@ for (const [id, key] of [['pie-account', 'account'], ['pie-bucket', 'bucket']]) 
 
 const WEEKDAY_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 const TRASH_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
 
 // A CSS rule cannot see textContent change, so a fresh message says so.
@@ -641,59 +672,30 @@ function showListStatus(message) {
   if (message) freshen(status);
 }
 
-const LIST_EMPTY = { month: 'Nothing recorded this month', year: 'Nothing recorded this year', all: 'Nothing recorded yet' };
-
-function inListPeriod(txns) {
-  if (state.listPeriod === 'all') return txns;
-  if (state.listPeriod === 'year') return txns.filter((t) => t.date.startsWith(state.month.slice(0, 4)));
-  return filterMonth(txns, state.month);
-}
-
-const NOMATCH_SEARCH = 'Search covers every month, and looks at the name, category, account and note.';
-
 function renderList(txns) {
-  const searching = state.query.trim().length > 0;
-  const filtering = Boolean(state.listFilter.category || state.listFilter.account);
-  // Filters narrow whatever else is chosen: the period, or a search across
-  // every month.
-  const rows = filterRows(searching ? searchTransactions(txns, state.query) : inListPeriod(txns), state.listFilter);
+  const model = listModel(txns, {
+    period: state.listPeriod, month: state.month, query: state.query, filter: state.listFilter,
+  });
   inScope('list', () => {
-    const list = document.getElementById('list-rows');
-    document.getElementById('list-empty').hidden = rows.length > 0 || searching || filtering;
-    document.querySelector('#list-empty .empty__title').textContent = LIST_EMPTY[state.listPeriod];
+    document.getElementById('list-empty').hidden = !model.empty;
+    document.querySelector('#list-empty .empty__title').textContent = model.empty ?? '';
+    document.getElementById('list-nomatch').hidden = !model.noMatch;
+    document.getElementById('list-nomatch-body').textContent = model.noMatch ?? '';
     // A search spans every month, so the month control no longer describes what
     // is on screen. Disabling it says that without a sentence, and gives the
     // month back the moment the query is cleared. "All" has no month either.
-    document.getElementById('list-month-button').disabled = searching || state.listPeriod === 'all';
-    document.getElementById('list-nomatch').hidden = !(searching || filtering) || rows.length > 0;
-    document.getElementById('list-nomatch-body').textContent = searching
-      ? `${NOMATCH_SEARCH}${filtering ? ' The filters above narrow it further.' : ''}`
-      : 'Nothing in this period matches the filters above.';
+    document.getElementById('list-month-button').disabled = model.spansMonths;
 
     // Date is written once per day rather than on every row, which is what
     // gives the transaction name back the width it was losing.
-    // A transfer whose two halves are both listed reads as one row, drawn
-    // from its outgoing half. Storage keeps both; a filter that lists one
-    // account still shows that account's half on its own, signed.
-    const listed = new Map(rows.map((t) => [t.id, t]));
-    const items = [];
-    for (const day of groupByDay(rows)) {
-      items.push(dayHeading(day, searching || state.listPeriod === 'all'));
-      for (const txn of day.rows) {
-        const partner = txn.transfer_id ? listed.get(txn.transfer_id) : null;
-        if (partner && txn.amount > 0) continue;
-        items.push(transactionRow(txn, partner));
-      }
-    }
-    list.replaceChildren(...items);
+    document.getElementById('list-rows').replaceChildren(...model.days.flatMap((day) => [
+      dayHeading(day, model.spansMonths),
+      ...day.items.map(({ txn, partner }) => transactionRow(txn, partner)),
+    ]));
   });
 
-  // The title bar nets exactly what is listed, so it answers for the search
-  // and the filters as well as the period. It is the master eye's figure.
-  const label = searching || filtering
-    ? 'Listed'
-    : { month: MONTH_ABBR[Number(state.month.slice(5, 7)) - 1], year: state.month.slice(0, 4), all: 'All time' }[state.listPeriod];
-  headNet(document.getElementById('head-list-total'), label, rowsNet(rows),
+  // The master eye's figure, so it is painted outside the List's scope.
+  headNet(document.getElementById('head-list-total'), model.label, model.net,
     'Net of the rows listed: income minus spending, transfers excluded');
 }
 
@@ -2906,9 +2908,8 @@ chat = await initChat({
   // A transfer is money moved, not spent or earned, so it carries no sign.
   plain: (cents, kind) => (kind === 'transfer' ? plainIDR(cents) : plainAmount(cents)),
   masked: (cents, kind) => (kind === 'transfer' ? formatIDR(cents) : formatAmount(cents)),
-  dayName: (iso) => (iso === toISO(new Date()) ? 'today' : formatDate(fromISO(iso))),
+  dayName: (iso) => (iso === toISO(new Date()) ? 'Today' : formatDate(fromISO(iso))),
   edit: editDraft,
-  byHand: () => showForm(true),
   failure: (error) => saveFailure('This could not be saved.', error),
   saved: (draft) => {
     lastSaved = draft.kind === 'expense' && draft.category
@@ -2917,10 +2918,9 @@ chat = await initChat({
     return refresh();
   },
   spoke: () => { lastSaved = null; },
-  changed: () => { showForm(!chat.active()); chat.paint(); },
+  changed: showChatTab,
   // Chat is an extra: whatever goes wrong in it, the form still has to open.
 }).catch(() => null);
-showForm(!chat?.active());
 // After the first refresh, so the dialog opens over a painted app rather than
 // over an empty one, and so a failure here cannot stop the app from rendering.
 offerDueRecurring().catch(() => {});

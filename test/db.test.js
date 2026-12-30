@@ -319,3 +319,11 @@ test('a chat draft saved twice is recorded once', async () => {
   await assert.rejects(db.addTransfer(move), { name: 'ConstraintError' });
   assert.deepEqual((await db.allTransactions()).map((r) => [r.id, r.amount]).sort(), [['d1', -500], ['d2', -700], ['d3', 700]]);
 });
+
+// Owner's rule, 2026-12-30: the app must be able to go back to an older version
+// until chat has proved itself. A browser refuses to open a database newer than
+// the code asks for, so raising this number makes going back impossible.
+test('the database stays at version 9, so an older version can still open it', async () => {
+  const db = await freshDb();
+  assert.equal((await db.openDb()).version, 9);
+});

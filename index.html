@@ -87,34 +87,15 @@
       <button type="button" class="primary" id="add-setup-go">Add account</button>
     </div>
   </div>
-  <!-- Chat, shown instead of the form once an AI key is saved in Settings.
-       Drafts stay listed even without one, so removing the key hides nothing
-       that is still waiting to be saved. -->
-  <div id="chat" hidden>
-    <form id="chat-form">
-      <div class="chat__photo" id="chat-photo" hidden>
-        <img id="chat-thumb" alt="The photo you attached">
-        <p>Check that no card or account numbers show. Clengan can&rsquo;t hide them in a photo.</p>
-        <button type="button" class="ghost" id="chat-photo-remove">Remove</button>
-      </div>
-      <label for="chat-text">What did you spend?</label>
-      <div class="chat__write">
-        <label class="chat__camera"><input type="file" id="chat-file" class="visually-hidden" accept="image/*" aria-label="Add a photo"><svg class="tile__icon" aria-hidden="true"><use href="#i-camera"/></svg></label>
-        <textarea id="chat-text" rows="3" placeholder="kopi 25rb gopay" autocomplete="off" enterkeyhint="send"></textarea>
-        <button type="submit" class="primary chat__send" id="chat-send" aria-label="Send"><svg class="tile__icon" aria-hidden="true"><use href="#i-send"/></svg></button>
-      </div>
-    </form>
-    <p id="chat-status" role="status"></p>
-    <h2 class="group__heading" id="chat-count" hidden></h2>
-    <ul id="chat-drafts" class="rows"></ul>
-    <button type="button" class="secondary" id="chat-by-hand">Fill in by hand</button>
+  <div id="draft-actions" hidden>
+    <button type="button" class="ghost" id="draft-back">Back to Chat</button>
+    <button type="button" class="ghost" id="draft-discard">Discard draft</button>
   </div>
   <!-- Four steps hung off one spine, rather than twelve fields stacked flat.
        The grouping is the same order the form always had — nothing moved
        between steps — so muscle memory and the tab order are unchanged. The
        <fieldset>s carry the grouping for assistive tech too; the spine and its
        nodes are drawn entirely in CSS and are aria-hidden by construction. -->
-  <button type="button" class="ghost chat__back" id="add-back" hidden>Back to chat</button>
   <form id="add-form" class="spine">
     <fieldset class="node node--lead">
       <legend>How much</legend>
@@ -186,6 +167,28 @@
     <button type="submit" class="primary">Save</button>
     <p id="add-status" role="status"></p>
   </form>
+</section>
+<section class="view" id="view-chat" hidden>
+  <h1><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span class="h1-name">Chat</span><span class="h1-meta" id="chat-count"></span><button type="button" class="privacy-toggle" aria-pressed="false" aria-label="Show amounts"><svg class="tile__icon" aria-hidden="true"><use href="#i-eye-closed"/></svg></button></h1>
+  <form id="chat-form">
+    <div class="chat__photo" id="chat-photo" hidden>
+      <img id="chat-thumb" alt="The photo you attached">
+      <p>Check that no card or account numbers show. Clengan can&rsquo;t hide them in a photo.</p>
+      <button type="button" class="ghost" id="chat-photo-remove">Remove</button>
+    </div>
+    <div class="chat__write">
+      <div class="chat__message">
+        <label for="chat-text">What did you spend?</label>
+        <textarea id="chat-text" rows="1" placeholder="kopi 25rb gopay" autocomplete="off" enterkeyhint="send"></textarea>
+      </div>
+      <label class="chat__camera"><input type="file" id="chat-file" class="visually-hidden" accept="image/*" aria-label="Add a photo"><svg class="tile__icon" aria-hidden="true"><use href="#i-camera"/></svg></label>
+      <button type="submit" class="primary chat__send" id="chat-send" aria-label="Send"><svg class="tile__icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+    </div>
+  </form>
+  <p id="chat-status" role="status"></p>
+  <p class="hint" id="chat-hint"></p>
+  <h2 id="chat-heading" hidden>Drafts <span>Tap a draft to edit</span></h2>
+  <ul id="chat-drafts" class="rows"></ul>
 </section>
 <section class="view" id="view-list" hidden>
   <h1><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span class="h1-name">List</span><span class="h1-meta amount" id="head-list-total"></span><button type="button" class="privacy-toggle" aria-pressed="false" aria-label="Show amounts"><svg class="tile__icon" aria-hidden="true"><use href="#i-eye-closed"/></svg></button></h1>
@@ -603,6 +606,10 @@
 <nav class="tabbar">
   <button data-view="add" aria-current="page">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Add
+  </button>
+  <button data-view="chat" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"/></svg>Chat
+    <span id="chat-badge" hidden></span>
   </button>
   <button data-view="list">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>List

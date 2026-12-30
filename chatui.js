@@ -1,4 +1,4 @@
-// Chat on the Add screen, and its key in Settings.
+// The Chat tab, and its key in Settings.
 //
 // Kept out of app.js for the reason syncui.js is: it can fail for reasons
 // outside the device (no signal, a refused key, a spent limit) and every one
@@ -74,6 +74,8 @@ async function readPhoto(file) {
 
 const icon = (path) => `<svg class="tile__icon" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const TICK = icon('<path d="M20 6 9 17l-5-5"/>');
+const PENCIL = icon('<path d="M21.2 5.8a2.82 2.82 0 0 0-4-4L3.5 15.5 2 22l6.5-1.5ZM15 4l5 5"/>');
+const NEXT = icon('<path d="m9 18 6-6-6-6"/>');
 const CROSS = icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
 
 const el = (tag, className, text) => {
@@ -90,11 +92,10 @@ const el = (tag, className, text) => {
  *   plain(cents)    -> an amount as text; masked(cents) -> the same, behind the eye
  *   dayName(iso)    -> how a date reads in a line
  *   edit(draft)     -> open a draft in the form
- *   byHand()        -> open the empty form
  *   saved(draft)    -> after a draft's rows are written; refreshes the app
  *   failure(error)  -> the sentence for a save that failed
  *   spoke()         -> chat's line now says something else
- *   changed()       -> chat was turned on or off
+ *   changed(active) -> show or hide the Chat tab
  */
 export async function initChat(app) {
   let drafts = await readSetting(db.getSetting, CHAT_DRAFTS_KEY).catch(() => []);
@@ -105,6 +106,7 @@ export async function initChat(app) {
   const photos = new Map();
   let photo = null;
   let busy = false;
+  let lastAction = null;
 
   const status = $('chat-status');
   const say = (message, className = '') => { app.spoke(); status.className = className; status.textContent = message; };
@@ -121,10 +123,10 @@ export async function initChat(app) {
     }
   }
 
-  function row(draft, { accounts, txns }) {
+  function row(draft, { accounts, txns }, spotlight) {
     const show = fresh.has(draft.id) ? app.plain : app.masked;
     const guess = (field, text) => (draft.guess.includes(field) ? el('span', 'chat__guess', `${text} (guess)`) : text);
-    const item = el('li', 'row chat__draft');
+    const item = el('li', spotlight ? 'card chat__spotlight' : 'chat__draft');
 
     const open = el('button', 'chat__open');
     open.type = 'button';
@@ -133,24 +135,54 @@ export async function initChat(app) {
     const amount = el('span', `amount amount--${sign}`);
     const cents = (draft.amount ?? 0) * 100;
     amount.append(draft.amount === null ? 'Amount?' : guess('amount', show(draft.kind === 'expense' ? -cents : cents, draft.kind)));
-    line.append(el('span', 'row__title', draft.name || draft.category || 'No name'), amount);
-    const meta = el('span', 'row__meta');
+    line.append(el('span', 'row__title', draft.name || draft.category || 'No name'));
     const account = (name) => (accounts.includes(name) ? name : 'Which account?');
-    const parts = draft.kind === 'transfer'
-      ? [guess('account', account(draft.account)), ' → ', account(draft.to_account)]
-      : [guess('account', account(draft.account)), ` · ${draft.category || 'No category'}`,
-        draft.kind === 'expense' ? ` · ${draft.type === 'fixed' ? 'Fixed' : 'Flexible'}` : ''];
-    meta.append(...parts, ` · ${app.dayName(draft.date)}`);
-    open.append(line, meta);
+    const transfer = draft.kind === 'transfer';
+    const fields = [[transfer ? 'From' : 'Account', guess('account', account(draft.account))]];
+    if (transfer) fields.push(['To', account(draft.to_account)]);
+    else fields.push(['Category', draft.category || 'No category']);
+    if (draft.kind === 'expense') fields.push(['Type', draft.type === 'fixed' ? 'Fixed' : 'Flexible']);
+    fields.push(['Date', app.dayName(draft.date)]);
+
+    if (spotlight) {
+      line.insertAdjacentHTML('beforeend', PENCIL);
+      const facts = el('span', 'chat__facts');
+      for (const [label, value] of fields) {
+        const fact = el('span', 'chat__fact');
+        const detail = el('span');
+        detail.append(value);
+        fact.append(el('span', '', label), detail);
+        facts.append(fact);
+      }
+      open.append(line, amount, facts);
+    } else {
+      line.append(amount);
+      const meta = el('span', 'row__meta');
+      fields.forEach(([, value], i) => {
+        if (i) meta.append(transfer && i === 1 ? ' → ' : ' · ');
+        meta.append(value);
+      });
+      open.append(line, meta);
+      open.insertAdjacentHTML('beforeend', NEXT);
+    }
     if (maybeRecorded(draft, txns, drafts)) open.append(el('span', 'chat__twice', 'Maybe already recorded'));
     open.addEventListener('click', () => app.edit(draft));
+
+    item.append(open);
+    if (!spotlight) return item;
 
     const button = (className, html, label, act) => {
       const node = el('button', className);
       node.type = 'button';
       node.innerHTML = html;
+      node.append(label);
       node.setAttribute('aria-label', `${label} ${draft.name}`);
-      node.addEventListener('click', act);
+      node.addEventListener('click', (event) => {
+        // A double tap can land on the next draft as it moves into this spot.
+        if (lastAction?.label === label && event.timeStamp - lastAction.time < 450) return;
+        lastAction = { label, time: event.timeStamp };
+        act();
+      });
       return node;
     };
     const save = button('primary chat__save', TICK, 'Save', async () => {
@@ -159,7 +191,9 @@ export async function initChat(app) {
       save.disabled = false;
     });
     save.disabled = !isReady(draft, accounts);
-    item.append(open, button('ghost chat__drop', CROSS, 'Discard', () => discard(draft)), save);
+    const actions = el('div', 'chat__actions');
+    actions.append(button('ghost chat__drop', CROSS, 'Discard', () => discard(draft)), save);
+    item.append(actions);
     return item;
   }
 
@@ -167,9 +201,17 @@ export async function initChat(app) {
     const data = app.data();
     const on = Boolean(readKey());
     $('chat-form').hidden = !on || data.accounts.length === 0;
-    $('chat-count').hidden = drafts.length === 0;
-    $('chat-count').textContent = `Not saved yet (${drafts.length})`;
-    $('chat-drafts').replaceChildren(...[...drafts].reverse().map((draft) => row(draft, data)));
+    const count = drafts.length;
+    $('chat-count').textContent = count ? `${count} unsaved` : '';
+    $('chat-badge').hidden = !count;
+    $('chat-badge').textContent = count > 99 ? '99+' : String(count);
+    $('chat-badge').parentElement.setAttribute('aria-label', count ? `Chat, ${count} unsaved` : 'Chat');
+    $('chat-heading').hidden = !count;
+    $('chat-hint').textContent = !data.accounts.length ? 'Add an account in Settings before recording anything.'
+      : !on ? 'Chat is off. You can still edit and save your drafts.'
+      : !count ? 'Send a message or add a receipt photo. Check each draft before you save it.' : '';
+    $('chat-drafts').replaceChildren(...[...drafts].reverse().map((draft, i) => row(draft, data, i === 0)));
+    app.changed(on || count > 0);
     $('chat-photo').hidden = !photo;
     if (photo) $('chat-thumb').src = photo.shown; else $('chat-thumb').removeAttribute('src');
     $('chat-key-form').hidden = on;
@@ -205,14 +247,14 @@ export async function initChat(app) {
   }
 
   function discard(draft) {
-    const before = drafts;
+    const at = drafts.findIndex((d) => d.id === draft.id);
     keep(drafts.filter((d) => d.id !== draft.id));
     say(`Discarded ${draft.name || 'it'}.`);
     const undo = el('button', 'ghost status__undo', 'Undo');
     undo.type = 'button';
     undo.addEventListener('click', () => {
+      lastAction = null;
       // Back where it was, among whatever has arrived or gone since.
-      const at = before.indexOf(draft);
       const next = [...drafts];
       next.splice(Math.min(at, next.length), 0, draft);
       say('');
@@ -301,7 +343,6 @@ export async function initChat(app) {
     paint();
   });
   $('chat-photo-remove').addEventListener('click', () => { photo = null; paint(); });
-  $('chat-by-hand').addEventListener('click', () => app.byHand());
 
   // -- the key, in Settings --
 
@@ -319,8 +360,8 @@ export async function initChat(app) {
       await api('models?limit=1', { key });
       localStorage.setItem(KEY, key);
       $('chat-key').value = '';
-      sayKey('Chat is on. You will find it on the Add screen.', true);
-      app.changed();
+      sayKey('Chat is on. Tap Chat next to Add.', true);
+      paint();
     } catch (error) {
       sayKey(error.message.replace(' Check it in Settings.', ''));
     } finally {
@@ -329,7 +370,7 @@ export async function initChat(app) {
   });
 
   $('chat-key-remove').addEventListener('click', async () => {
-    const waiting = drafts.length ? ' Drafts you have not saved stay on the Add screen.' : '';
+    const waiting = drafts.length ? ' Drafts you have not saved stay in the Chat tab.' : '';
     const ok = await confirmDialog({
       title: 'Remove the key and turn chat off',
       body: `The key is erased from this device, and nothing more is sent to the AI.${waiting} To use chat again you will need to enter a key.`,
@@ -339,15 +380,14 @@ export async function initChat(app) {
     if (!ok) return;
     localStorage.removeItem(KEY);
     sayKey('The key is gone and chat is off.', true);
-    app.changed();
+    paint();
   });
 
   paint();
   return {
     paint,
     finish,
-    /** Whether the Add screen has anything of chat's to show. */
-    active: () => Boolean(readKey()) || drafts.length > 0,
+    discard,
     /** The form's version of a draft, when the person goes back without saving. */
     replace: (draft) => keep(drafts.map((d) => (d.id === draft.id ? draft : d))),
     drop: (draft, message) => { say(message); return keep(drafts.filter((d) => d.id !== draft.id)); },

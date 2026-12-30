@@ -55,6 +55,12 @@ typography:
     fontWeight: 300
     lineHeight: 1
     letterSpacing: -0.045em
+  draft-amount:
+    fontFamily: Fira Code
+    fontSize: 30px
+    fontWeight: 500
+    lineHeight: 1.35
+    letterSpacing: -0.03em
   stat-net:
     fontFamily: Fira Code
     fontSize: 18px
@@ -334,6 +340,7 @@ Every step moved down one notch when the app read as too zoomed-in on a phone. T
 | Token | Size | Weight | Tracking | Use |
 |---|---|---|---|---|
 | `{typography.stat-hero}` | 34px | 300 | -0.045em | The balance, the one number on the Summary fold |
+| `{typography.draft-amount}` | 30px | 500 | -0.03em | Newest unsaved draft in Chat |
 | `{typography.amount-hero}` | 34px | 300 | -0.045em | The Add form's amount field |
 | `{typography.stat-net}` | 18px | 400 | 0 | The month's net |
 | `{typography.stat-value}` | 16px | 500 | 0 | Income and spent totals |
@@ -410,7 +417,7 @@ Three durations, and every animation uses one of them.
 
 - **Views slide with the tab order.** Right along the bar arrives from the
   right, back arrives from the left. `VIEW_ORDER` in `app.js` is the source of
-  that direction, not the DOM. All four views take the same slide and nothing
+  that direction, not the DOM. All views take the same slide and nothing
   else on arrival (Add and List used to opt out; the owner asked for one
   consistent arrival in v117).
 - **The tab marker is one element** moved by transform. A `::before` on the
@@ -451,7 +458,9 @@ Three durations, and every animation uses one of them.
 
 **`segmented-option`** — The expense / income / transfer radio group, rendered as three labels. The checked one uses `:has(input:checked)` to take the primary fill plus `--shadow-primary`. The radio inputs are invisible (still focusable); keyboard focus outlines the label.
 
-**`tab-item`** — Four fixed items, flex column, icon over label, `min-height: 48px`, `max-width: 155px` each. Icons are inline Lucide SVG at 20px, stroke 1.75, one consistent weight. The active item is marked by `aria-current="page"` and takes `{colors.active}`.
+**`tab-item`** — Add, List, Summary and Settings, with Chat immediately after Add when a key or unsaved drafts exist. Flex column, icon over label, `min-height: 48px`, `max-width: 155px` each. Icons are inline Lucide SVG at 20px, stroke 1.75, one consistent weight. The active item is marked by `aria-current="page"` and takes `{colors.active}`.
+
+**`chat-spotlight`** — The message box sits above one list, newest first. The newest draft shows its signed amount in Fira Code, then labeled details and separate Discard and Save buttons. Transfers show both accounts and an unsigned amount. Earlier drafts stay compact so more fit on a phone. Their actions are in the editor, one tap away. Tapping any draft opens it in the Add form. The Chat tab counts unsaved drafts. Both tones use the existing surfaces, amount colors and Lucide icons.
 
 **`ledger-row`** — `min-height: 44px`, `{rounded.md}`, title over meta on the left, amount right, delete button at the end. Hover lifts to `{colors.muted}`. A transfer whose two halves are both listed is one row, drawn from its outgoing half: meta `From → To`, amount unsigned in `{colors.subtle}` (net unchanged). With an account filter showing one half, that half shows alone, signed.
 
@@ -476,7 +485,7 @@ share. The centre carries the period's total spent in the short form
 line, labelled for screen readers only.
 
 **`privacy-eye`** — Amounts are masked until an eye is tapped. The eye in
-every title bar is the **master**: all four in step, 44px, `{colors.subtle}`
+every title bar is the **master**: all in step, 44px, `{colors.subtle}`
 closed and `{colors.active}` open. A **section eye** (36px, 18px icon, pulled
 into its heading's line by negative margins) sits at the end of each Summary
 card heading (Balance in the stats card's label row, Spending by category,

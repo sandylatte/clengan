@@ -7,6 +7,15 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v158',
+    date: '2026-12-30',
+    notes: [
+      'Chat now has its own tab next to Add. Check the newest draft in full, or tap any draft to edit it. Add keeps the usual form.',
+      'Fixed: opening a chat draft in the form and going back to Chat left it filled in, so it could be saved twice.',
+      'Behind the scenes: the List works out what it shows in one place. Nothing else on screen changes.',
+    ],
+  },
+  {
     version: 'clengan-v156',
     date: '2026-12-29',
     notes: [
