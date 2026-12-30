@@ -62,7 +62,7 @@ pass against code that is no longer on disk.
   past any money bug the change was meant to fix.
 - Every new `CACHE` gets an entry at the top of `changelog.js`: the date and a
   line or two of what changed, written for the people using the app.
-  Settings → App version shows it, and `test/changelog.test.js` fails until
+  Settings → Updates shows it, and `test/changelog.test.js` fails until
   the entry exists.
 
 ## Installing on a phone

@@ -1,6 +1,6 @@
 # Handoff
 
-Written 4 November 2026, updated 30 December (v158). Check the live `sw.js` and the App version tile
+Written 4 November 2026, updated 30 December (v159). Check the live `sw.js` and the Updates page
 on a phone before telling anyone a change is on their device.
 
 Read [README.md](README.md) for how to run it, [DESIGN.md](DESIGN.md) for the
@@ -43,7 +43,7 @@ which is the largest thing in the repo and the least finished.
    fixes a real bug**: a new rule's `last_run` uses `toISOString()` (UTC,
    app.js ~2100), so one saved before 7am Jakarta on the 1st is stamped last
    month and is due at once. (c) **built 2026-12-29 on
-   branch `list-model`, ships in v158**: a pure `listModel` beside `dashboardModel`
+   branch `list-model`, ships in v159**: a pure `listModel` beside `dashboardModel`
    for the List view's filter, transfer folding, empty states and label
    (`renderList` ~597; the label repeats `netLabel`, `MONTH_ABBR` is defined
    twice). Seen but not picked: privacy eyes + PIN as one module; one data
@@ -138,6 +138,11 @@ which is the largest thing in the repo and the least finished.
    checked at 320, 375, 390, 768 and 1440 px. Backup exchanges passed against
    v150, v153, v155 and v156. Still untested on iPhone Safari, with a live
    AI key or with real receipts.
+
+10. **v159, 2026-12-30.** Settings → Updates replaces About. Show the
+    release date and plain-language changes, with older notes folded below.
+    No device diagnostics or technical details on this page. v158 was a
+    local commit, so the v159 notes include Spotlight.
 
 Sync and the Play Store stay on hold by the owner's word.
 

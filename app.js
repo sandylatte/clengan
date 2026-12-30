@@ -2711,64 +2711,35 @@ document.getElementById('sample-button').addEventListener('click', async () => {
   }
 });
 
-// The cache name is the only honest version marker: it is what the fetch
-// handler is actually serving, not what the source on disk says. When those
-// two disagree the app looks broken in ways that have nothing to do with the
-// code, which is exactly the confusion this exists to end.
 const versionStatus = document.getElementById('version-status');
+const versionLabel = (release) => release.version.replace('clengan-', '');
 
+// Use only the bundled notes, even if a worker reports an unfamiliar name.
 async function showVersion() {
-  // On a first visit the worker is still installing when this runs, and
-  // reading the cache list too early reports "none" for an app that is about
-  // to have one. Wait for the worker to be ready before believing the answer.
-  if ('serviceWorker' in navigator) {
-    await navigator.serviceWorker.ready.catch(() => {});
-  }
-  // Ask the worker which cache it is serving from. caches.keys() answers a
-  // different question — what exists — and during a changeover that briefly
-  // includes the cache being deleted, so the card showed two versions at once.
   const serving = await askWorkerForCache();
-  renderNews(serving);
-  if (serving) {
-    versionStatus.textContent = `Serving ${serving}.`;
-    setTileState('state-version', serving);
-    return;
-  }
-  const names = await caches.keys();
-  versionStatus.textContent = names.length
-    ? `Cached: ${names.join(', ')}. No worker is controlling this page yet.`
-    : 'No offline cache yet — everything is coming straight from the server.';
-}
-
-// When the running version came out and what it changed. The entry is the
-// one for the cache actually serving the page; with no worker in charge the
-// files came straight from the server, which is the newest entry.
-function renderNews(serving) {
-  const current = RELEASES.find((r) => r.version === serving) ?? RELEASES[0];
-  if (!current) return;
-  const when = formatDate(fromISO(current.date));
-  // The line above already names the version when a worker answered.
-  document.getElementById('version-when').textContent = current.version === serving
-    ? `Updated ${when}.`
-    : `${current.version}, updated ${when}.`;
+  const index = Math.max(0, RELEASES.findIndex((release) => release.version === serving));
+  const current = RELEASES[index];
+  setTileState('state-version', versionLabel(current));
+  document.getElementById('version-when').textContent = `Released ${formatDate(fromISO(current.date))}`;
   const notes = (list) => list.map((note) => {
     const item = document.createElement('li');
     item.textContent = note;
     return item;
   });
   document.getElementById('version-notes').replaceChildren(...notes(current.notes));
-  document.getElementById('version-earlier').replaceChildren(...RELEASES.filter((r) => r !== current).map((release) => {
+  document.getElementById('version-earlier').replaceChildren(...RELEASES.slice(index + 1).map((release) => {
     const block = document.createElement('div');
     block.className = 'news__release';
     const head = document.createElement('p');
     head.className = 'news__when';
-    head.textContent = `${release.version} · ${formatDate(fromISO(release.date))}`;
+    head.textContent = `${versionLabel(release)} · ${formatDate(fromISO(release.date))}`;
     const list = document.createElement('ul');
     list.className = 'news__list';
     list.append(...notes(release.notes));
     block.append(head, list);
     return block;
   }));
+  document.querySelector('.news__earlier').hidden = index === RELEASES.length - 1;
   document.getElementById('version-news').hidden = false;
 }
 
@@ -2790,74 +2761,32 @@ function askWorkerForCache() {
   });
 }
 
-// This card is read precisely when the app is suspected of being stale, so a
-// stale reading from it is worse than none. showVersion runs once at startup,
-// which is BEFORE a newly installed worker has activated and swapped caches —
-// it reported v37 while the cache on disk was already v38. Re-read whenever
-// the controlling worker changes, so the card describes what is serving now.
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.addEventListener('controllerchange', () => { showVersion();
-renderDiagnostics(); });
-}
-
-// Everything needed to explain a rendering problem on a device I cannot see.
-// I have twice diagnosed a colour complaint as a stale cache and been wrong;
-// this reports what the phone is ACTUALLY painting rather than what I assume.
-async function renderDiagnostics() {
-  const cs = getComputedStyle(document.documentElement);
-  const token = (name) => cs.getPropertyValue(name).trim() || '(empty)';
-  const painted = (selector, property) => {
-    const node = document.querySelector(selector);
-    return node ? getComputedStyle(node)[property] : '(absent)';
-  };
-  const serving = await askWorkerForCache();
-  const lines = [
-    `app        ${serving ?? '(no worker)'}`,
-    `tone       stored=${localStorage.getItem('moneytrack-theme') ?? '(none)'} applied=${document.documentElement.dataset.theme || 'graphite'}`,
-    `page       ${painted('body', 'backgroundColor')}`,
-    `primary    ${token('--color-primary')}`,
-    `destruct   ${token('--color-destructive')}`,
-    // The row surface sits ON TOP of a red delete panel. If it ever paints
-    // transparent, every row in the list turns red — which is exactly the
-    // symptom that has been reported and that I could not reproduce.
-    `rowsurface ${painted('.swipe__over', 'backgroundColor')}`,
-    `rowunder   ${painted('.swipe__under', 'backgroundColor')}`,
-    `color-mix  ${CSS.supports('color', 'color-mix(in srgb, red 50%, blue)') ? 'yes' : 'NO — several colours will fall back'}`,
-    `screen     ${window.innerWidth}x${window.innerHeight} dpr${devicePixelRatio}`,
-    `display    ${matchMedia('(display-mode: standalone)').matches ? 'installed' : 'browser tab'}`,
-    `ua         ${navigator.userAgent}`,
-  ];
-  document.getElementById('diagnostics').textContent = lines.join('\n');
-}
-
-document.getElementById('copy-diagnostics').addEventListener('click', async () => {
-  const text = document.getElementById('diagnostics').textContent;
-  try {
-    await navigator.clipboard.writeText(text);
-    versionStatus.textContent = 'Diagnostics copied.';
-  } catch {
-    // Clipboard access is refused in plenty of mobile contexts. Selecting the
-    // text is a working fallback, so say that rather than just failing.
-    versionStatus.textContent = 'Could not copy — select the text above and copy it by hand.';
-  }
-});
+showVersion();
+navigator.serviceWorker?.addEventListener('controllerchange', showVersion);
 
 document.getElementById('update-button').addEventListener('click', async (event) => {
   const button = event.currentTarget;
-  button.disabled = true;
-  versionStatus.textContent = 'Fetching…';
-  // Unregister before clearing: a live worker can re-serve from a cache
-  // between the delete and the reload, which puts the stale shell straight
-  // back. Transactions live in IndexedDB and are untouched by any of this.
-  for (const registration of await navigator.serviceWorker.getRegistrations()) {
-    await registration.unregister();
+  if (!navigator.onLine) {
+    versionStatus.textContent = 'Connect to the internet to update Clengan.';
+    return;
   }
-  for (const name of await caches.keys()) await caches.delete(name);
-  location.reload();
+  button.disabled = true;
+  versionStatus.textContent = 'Getting the latest version…';
+  try {
+    // Only refresh this installation. Other apps may share the same origin.
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration?.scope === new URL('./', location.href).href) await registration.unregister();
+    if ('caches' in window) {
+      for (const name of await caches.keys()) {
+        if (name.startsWith('clengan-v')) await caches.delete(name);
+      }
+    }
+    location.reload();
+  } catch {
+    versionStatus.textContent = 'Could not update Clengan. Check your connection and try again.';
+    button.disabled = false;
+  }
 });
-
-showVersion();
-renderDiagnostics();
 
 // Attached once to the lists themselves, not per row: the rows are rebuilt on
 // every refresh, and re-binding per row would leak a listener each time.

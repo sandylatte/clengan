@@ -200,7 +200,7 @@ async function runOnce() {
   if (result.skipped) {
     await alertDialog({
       title: 'Some records need a newer version',
-      body: `${result.skipped} record${result.skipped === 1 ? '' : 's'} came from a newer version of Clengan than this device is running.\n\nUpdate this device from the App version tile, then sync again.`,
+      body: `${result.skipped} record${result.skipped === 1 ? '' : 's'} came from a newer version of Clengan than this device is running.\n\nOpen Settings → Updates to update Clengan, then sync again.`,
     });
   }
 }

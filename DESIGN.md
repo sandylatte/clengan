@@ -448,7 +448,7 @@ Three durations, and every animation uses one of them.
 
 **`button-primary`** — `{colors.primary}` fill, `{colors.on-primary}` label, no border, `{rounded.md}`, `min-height: 44px`, full width inside a form. Carries `--shadow-primary`. The pressed state is `filter: brightness(0.92)`, which works in both tones without a second token.
 
-**`button-secondary`** — `button.secondary`: the second action on a page (Remove sample data, Copy diagnostics, Create account). The primary's size, shape and type, in the dialogs' Cancel look: `{colors.input}` fill, 1px `{colors.border-strong}`, `{colors.foreground}` label; hover lifts to `{colors.muted}`. A plain `<button>` with no class renders as the browser's own grey box, so every button in the app takes one of primary, secondary, row-action, chip or a component class.
+**`button-secondary`** — `button.secondary`: the second action on a page (Remove sample data, Create account). The primary's size, shape and type, in the dialogs' Cancel look: `{colors.input}` fill, 1px `{colors.border-strong}`, `{colors.foreground}` label; hover lifts to `{colors.muted}`. A plain `<button>` with no class renders as the browser's own grey box, so every button in the app takes one of primary, secondary, row-action, chip or a component class.
 
 **`row-action`** — `button.ghost`: a word-button inside a list row (Edit on a month plan, Delete on a recurring rule). No fill or border, `{colors.subtle}` label, a 44px target, hover fills `{colors.input}` and the label goes `{colors.foreground}`.
 
@@ -534,7 +534,7 @@ years paged by twelve, and a choice returns to the days. The month picker's
 year does the same. The popover always opens on its first view.
 
 **`settings-rail`** — Settings is one page at a time, chosen from a rail of
-five pages on the right (Money, Budget, Privacy & look, Data, About; `GROUPS`
+five pages on the right (Money, Budget, Privacy & look, Data, Updates; `GROUPS`
 in `settings.js`, v138 — eleven was too many to scan). A page shows its
 sections stacked, one card each, 12px apart; a section in no group gets a page
 of its own. The rail (chosen 2026-10-06 over a slide-in index and a wide
@@ -595,11 +595,10 @@ Slate were added; `test/ordering.test.js` holds every colour to 3:1 on both
 pages and every pair to an OKLab distance of at least 0.055 (the closest
 original pair is 0.058), so a twin cannot slip in.
 
-**`app-version`** — Settings → App version names the cache serving the page,
-then "Updated 6 Oct 2026." and a What's new list for that version from
-`changelog.js`, with every earlier version folded under an "Earlier updates"
-disclosure. The block is `data-nosearch`: its notes name other sections'
-features and would match every Settings search.
+**`app-version`** — Settings → Updates shows the current version, release
+date and short notes about what changed for users. Earlier releases are
+folded under "Earlier updates". Search finds the page by its headings.
+The notes themselves stay out of search so they do not match every feature.
 
 ## Do's and don'ts
 

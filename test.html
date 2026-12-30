@@ -27,7 +27,7 @@ if (navigator.serviceWorker && navigator.serviceWorker.controller) {
     'Not run: a service worker controls this page and would serve cached modules.';
   document.getElementById('summary').style.color = '#DC2626';
   const how = document.createElement('p');
-  how.textContent = 'Unregister it first — Settings → App version → Fetch the latest version, '
+  how.textContent = 'Unregister it first — Settings → Updates → Get latest version, '
     + 'or run this in a private window.';
   document.getElementById('summary').after(how);
   throw new Error('service worker present; refusing to report a result that cannot be trusted');
