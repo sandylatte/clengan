@@ -7,6 +7,14 @@
 
 export const RELEASES = [
   {
+    version: 'clengan-v160',
+    date: '2026-12-30',
+    notes: [
+      'You can now add your first account straight from Chat.',
+      'If you tap Send with an empty message, Chat shows what to do next.',
+    ],
+  },
+  {
     version: 'clengan-v159',
     date: '2026-12-30',
     notes: [

@@ -1036,10 +1036,13 @@ async function editMonthPlan(month) {
   await refresh();
 }
 
-document.getElementById('add-setup-go').addEventListener('click', () => {
+function openAccountSetup() {
   settingsNav?.select('accounts');
   showView('settings');
-});
+  document.getElementById('account-name').focus();
+}
+document.getElementById('add-setup-go').addEventListener('click', openAccountSetup);
+document.getElementById('chat-setup-go').addEventListener('click', openAccountSetup);
 
 // Every budget control lives on Settings → Budget split; the Summary's card
 // only shows the figures and points there.

@@ -200,16 +200,19 @@ export async function initChat(app) {
   function paint() {
     const data = app.data();
     const on = Boolean(readKey());
-    $('chat-form').hidden = !on || data.accounts.length === 0;
+    const hasAccount = data.accounts.length > 0;
+    $('chat-setup').hidden = hasAccount;
+    $('chat-account-notice').hidden = hasAccount;
+    $('chat-form').hidden = !on || !hasAccount;
     const count = drafts.length;
     $('chat-count').textContent = count ? `${count} unsaved` : '';
     $('chat-badge').hidden = !count;
     $('chat-badge').textContent = count > 99 ? '99+' : String(count);
     $('chat-badge').parentElement.setAttribute('aria-label', count ? `Chat, ${count} unsaved` : 'Chat');
     $('chat-heading').hidden = !count;
-    $('chat-hint').textContent = !data.accounts.length ? 'Add an account in Settings before recording anything.'
+    $('chat-hint').textContent = !hasAccount ? ''
       : !on ? 'Chat is off. You can still edit and save your drafts.'
-      : !count ? 'Send a message or add a receipt photo. Check each draft before you save it.' : '';
+      : !count ? 'Try “kopi 25rb” or add a receipt photo. Check each draft before you save it.' : '';
     $('chat-drafts').replaceChildren(...[...drafts].reverse().map((draft, i) => row(draft, data, i === 0)));
     app.changed(on || count > 0);
     $('chat-photo').hidden = !photo;
@@ -281,7 +284,13 @@ export async function initChat(app) {
 
   async function send() {
     const text = $('chat-text').value.trim();
-    if (busy || (!text && !photo)) return;
+    if (busy) return;
+    if (!text && !photo) {
+      $('chat-empty').hidden = false;
+      $('chat-text').focus();
+      return;
+    }
+    $('chat-empty').hidden = true;
     busy = true;
     $('chat-send').disabled = true;
     // Read-only rather than disabled, which would close the phone's keyboard.
@@ -324,6 +333,7 @@ export async function initChat(app) {
   }
 
   $('chat-form').addEventListener('submit', (event) => { event.preventDefault(); send(); });
+  $('chat-text').addEventListener('input', () => { $('chat-empty').hidden = true; });
   $('chat-text').addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -336,6 +346,7 @@ export async function initChat(app) {
     if (!file) return;
     try {
       photo = await readPhoto(file);
+      $('chat-empty').hidden = true;
       say('');
     } catch {
       warn('That photo could not be opened. Try a screenshot of it.');

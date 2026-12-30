@@ -170,6 +170,13 @@
 </section>
 <section class="view" id="view-chat" hidden>
   <h1><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><span class="h1-name">Chat</span><span class="h1-meta" id="chat-count"></span><button type="button" class="privacy-toggle" aria-pressed="false" aria-label="Show amounts"><svg class="tile__icon" aria-hidden="true"><use href="#i-eye-closed"/></svg></button></h1>
+  <div id="chat-setup" class="card backup-nudge" role="status" hidden>
+    <p><strong>Add your first account to use Chat.</strong></p>
+    <p>Give it a name like Cash or GoPay. You can start with Rp 0.</p>
+    <div class="backup-nudge__actions">
+      <button type="button" class="primary" id="chat-setup-go">Add account</button>
+    </div>
+  </div>
   <form id="chat-form">
     <div class="chat__photo" id="chat-photo" hidden>
       <img id="chat-thumb" alt="The photo you attached">
@@ -179,11 +186,12 @@
     <div class="chat__write">
       <div class="chat__message">
         <label for="chat-text">What did you spend?</label>
-        <textarea id="chat-text" rows="1" placeholder="kopi 25rb gopay" autocomplete="off" enterkeyhint="send"></textarea>
+        <textarea id="chat-text" rows="1" placeholder="Type here…" autocomplete="off" enterkeyhint="send" aria-describedby="chat-hint"></textarea>
       </div>
       <label class="chat__camera"><input type="file" id="chat-file" class="visually-hidden" accept="image/*" aria-label="Add a photo"><svg class="tile__icon" aria-hidden="true"><use href="#i-camera"/></svg></label>
       <button type="submit" class="primary chat__send" id="chat-send" aria-label="Send"><svg class="tile__icon" aria-hidden="true"><use href="#i-send"/></svg></button>
     </div>
+    <p id="chat-empty" class="budget-note__warning" role="alert" hidden>Type a message or add a photo first.</p>
   </form>
   <p id="chat-status" role="status"></p>
   <p class="hint" id="chat-hint"></p>
@@ -429,6 +437,7 @@
     <header class="setting__head"><svg class="tile__icon" aria-hidden="true"><use href="#i-chat"/></svg><h2 id="setting-chat-title">Chat</h2><span class="tile__state" id="state-chat"></span></header>
     <p class="hint">Write what you spent in your own words, or add a photo of a receipt, and check the drafts before you save them. It uses Claude, an AI made by Anthropic, with a key you pay for. Without a key, chat stays off and nothing is sent.</p>
     <p class="hint">With it on, each message goes to Anthropic with its photo, your account and category names, and the drafts chat has not saved yet. Your balances and saved transactions are never sent. <a href="./privacy.html">Privacy</a></p>
+    <p id="chat-account-notice" hidden>Before you send your first message, add an account in the Accounts section above.</p>
     <form id="chat-key-form">
       <label for="chat-key">Claude API key</label>
       <input type="password" id="chat-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" required>
